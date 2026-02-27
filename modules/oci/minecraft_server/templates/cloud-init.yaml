@@ -1,0 +1,423 @@
+#cloud-config
+
+# ATM10 Minecraft Server Cloud-Init Configuration
+# Managed by Terraform - always-free-cloud/modules/oci/minecraft_server
+
+write_files:
+  # OCI Facts / Environment Variables
+  - path: /opt/minecraft/oci_facts.sh
+    owner: root:root
+    permissions: '0644'
+    content: |
+      #!/bin/bash
+      # OCI and Server Configuration
+      export SERVER_NAME="${server_name}"
+      export MINECRAFT_VERSION="${minecraft_version}"
+      export MODPACK_NAME="${modpack_name}"
+      export MODPACK_VERSION="${modpack_version}"
+      export SERVER_JAR_URL="${server_jar_url}"
+      export MIN_MEMORY="${min_memory}"
+      export MAX_MEMORY="${max_memory}"
+      export BUCKET_NAME="${bucket_name}"
+      export BUCKET_NAMESPACE="${bucket_namespace}"
+      export ENABLE_BACKUPS="${enable_backups}"
+      export BACKUP_SCHEDULE="${backup_schedule}"
+      export TAILSCALE_AUTH_KEY="${tailscale_auth_key}"
+      export ENABLE_AUTO_SHUTDOWN="${enable_auto_shutdown}"
+      export AUTO_SHUTDOWN_TIMEOUT="${auto_shutdown_timeout}"
+      export TCP_PORTS="${tcp_ports}"
+      export UDP_PORTS="${udp_ports}"
+
+      # Server paths
+      export MINECRAFT_HOME="/opt/minecraft"
+      export SERVER_DIR="/opt/minecraft/server"
+      export BACKUP_DIR="/opt/minecraft/backups"
+      export SCRIPTS_DIR="/opt/minecraft/scripts"
+
+      # OCI CLI configuration
+      export OCI_CLI_AUTH=instance_principal
+
+  # Minecraft systemd service
+  - path: /etc/systemd/system/minecraft.service
+    owner: root:root
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=ATM10 Minecraft Server (${modpack_name} ${modpack_version})
+      After=network.target local-fs.target
+
+      [Service]
+      Type=simple
+      User=minecraft
+      Group=minecraft
+      WorkingDirectory=/opt/minecraft/server
+
+      # Start server
+      ExecStart=/usr/bin/java @user_jvm_args.txt @libraries/net/neoforged/neoforge/21.1.85/unix_args.txt nogui
+
+      # Graceful shutdown
+      ExecStop=/bin/bash -c 'echo "say Server shutting down in 10 seconds..." > /run/minecraft.stdin && sleep 10 && echo "stop" > /run/minecraft.stdin'
+      TimeoutStopSec=120
+
+      # Restart policy
+      Restart=on-failure
+      RestartSec=30
+
+      # Resource limits
+      LimitNOFILE=4096
+
+      # Security
+      PrivateTmp=true
+      NoNewPrivileges=true
+
+      [Install]
+      WantedBy=multi-user.target
+
+  # Server JVM arguments
+  - path: /opt/minecraft/user_jvm_args.txt
+    owner: minecraft:minecraft
+    permissions: '0644'
+    content: |
+      -Xms${min_memory}
+      -Xmx${max_memory}
+      -XX:+UseG1GC
+      -XX:+ParallelRefProcEnabled
+      -XX:MaxGCPauseMillis=200
+      -XX:+UnlockExperimentalVMOptions
+      -XX:+DisableExplicitGC
+      -XX:+AlwaysPreTouch
+      -XX:G1NewSizePercent=30
+      -XX:G1MaxNewSizePercent=40
+      -XX:G1HeapRegionSize=8M
+      -XX:G1ReservePercent=20
+      -XX:G1HeapWastePercent=5
+      -XX:G1MixedGCCountTarget=4
+      -XX:InitiatingHeapOccupancyPercent=15
+      -XX:G1MixedGCLiveThresholdPercent=90
+      -XX:G1RSetUpdatingPauseTimePercent=5
+      -XX:SurvivorRatio=32
+      -XX:+PerfDisableSharedMem
+      -XX:MaxTenuringThreshold=1
+      -Dusing.aikars.flags=https://mcflags.emc.gs
+      -Daikars.new.flags=true
+
+  # Backup script
+  - path: /opt/minecraft/scripts/backup.sh
+    owner: root:root
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      set -e
+      source /opt/minecraft/oci_facts.sh
+
+      if [ "$ENABLE_BACKUPS" != "true" ]; then
+        echo "Backups are disabled"
+        exit 0
+      fi
+
+      TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+      BACKUP_NAME="world_backup_$TIMESTAMP.tar.gz"
+
+      echo "Creating backup: $BACKUP_NAME"
+
+      # Create backup directory if it doesn't exist
+      mkdir -p $BACKUP_DIR
+
+      # Stop server if running
+      if systemctl is-active --quiet minecraft; then
+        echo "Notifying players..."
+        # TODO: Send in-game message
+        echo "Stopping server for backup..."
+        systemctl stop minecraft
+        RESTART_SERVER=true
+      fi
+
+      # Create backup
+      cd $SERVER_DIR
+      tar -czf "$BACKUP_DIR/$BACKUP_NAME" world world_nether world_the_end server.properties ops.json whitelist.json
+
+      # Upload to OCI Object Storage
+      if command -v oci &> /dev/null; then
+        echo "Uploading backup to Object Storage..."
+        oci os object put --bucket-name "$BUCKET_NAME" \
+          --file "$BACKUP_DIR/$BACKUP_NAME" \
+          --name "backups/$BACKUP_NAME" \
+          --force
+
+        # Clean up local backup
+        rm -f "$BACKUP_DIR/$BACKUP_NAME"
+        echo "Backup uploaded successfully"
+      else
+        echo "OCI CLI not available, backup saved locally only"
+      fi
+
+      # Restart server if it was running
+      if [ "$RESTART_SERVER" = true ]; then
+        echo "Restarting server..."
+        systemctl start minecraft
+      fi
+
+      echo "Backup complete: $BACKUP_NAME"
+
+  # Restore script
+  - path: /opt/minecraft/scripts/restore_backup.sh
+    owner: root:root
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      set -e
+      source /opt/minecraft/oci_facts.sh
+
+      if [ -z "$1" ]; then
+        echo "Usage: $0 <backup-name>"
+        echo "Available backups:"
+        oci os object list --bucket-name "$BUCKET_NAME" --prefix "backups/" | jq -r '.data[].name'
+        exit 1
+      fi
+
+      BACKUP_NAME="$1"
+
+      echo "Stopping server..."
+      systemctl stop minecraft || true
+
+      echo "Downloading backup: $BACKUP_NAME"
+      mkdir -p $BACKUP_DIR
+      oci os object get --bucket-name "$BUCKET_NAME" \
+        --name "backups/$BACKUP_NAME" \
+        --file "$BACKUP_DIR/$BACKUP_NAME"
+
+      echo "Restoring backup..."
+      cd $SERVER_DIR
+      tar -xzf "$BACKUP_DIR/$BACKUP_NAME"
+
+      echo "Cleaning up..."
+      rm -f "$BACKUP_DIR/$BACKUP_NAME"
+
+      echo "Starting server..."
+      systemctl start minecraft
+
+      echo "Restore complete!"
+
+  # Mod refresh script
+  - path: /opt/minecraft/scripts/mod_refresh.sh
+    owner: root:root
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      set -e
+      source /opt/minecraft/oci_facts.sh
+
+      if [ "$ENABLE_BACKUPS" != "true" ]; then
+        echo "Object storage not configured"
+        exit 0
+      fi
+
+      echo "Syncing mods from Object Storage..."
+
+      # Stop server
+      if systemctl is-active --quiet minecraft; then
+        systemctl stop minecraft
+        RESTART_SERVER=true
+      fi
+
+      # Download mods from bucket
+      mkdir -p "$SERVER_DIR/mods"
+      cd "$SERVER_DIR/mods"
+
+      oci os object list --bucket-name "$BUCKET_NAME" --prefix "mods/" | jq -r '.data[].name' | while read obj; do
+        if [ ! -z "$obj" ]; then
+          filename=$(basename "$obj")
+          echo "Downloading: $filename"
+          oci os object get --bucket-name "$BUCKET_NAME" --name "$obj" --file "$filename" --force
+        fi
+      done
+
+      # Restart if needed
+      if [ "$RESTART_SERVER" = true ]; then
+        systemctl start minecraft
+      fi
+
+      echo "Mod sync complete!"
+
+  # Bootstrap script (main setup)
+  - path: /opt/minecraft/scripts/bootstrap.sh
+    owner: root:root
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      set -e
+      source /opt/minecraft/oci_facts.sh
+
+      echo "========================================"
+      echo "  ATM10 Minecraft Server Bootstrap"
+      echo "========================================"
+
+      # Install Java 21 (required for Minecraft 1.21.1)
+      echo "Installing Java 21..."
+      apt-get update
+      apt-get install -y openjdk-21-jre-headless wget curl unzip jq
+
+      # Install OCI CLI
+      if [ "$ENABLE_BACKUPS" = "true" ]; then
+        echo "Installing OCI CLI..."
+        bash -c "$(curl -L https://raw.githubusercontent.com/oracle/oci-cli/master/scripts/install/install.sh)" -- --accept-all-defaults
+        ln -sf /root/bin/oci /usr/local/bin/oci || true
+      fi
+
+      # Install Tailscale if auth key provided
+      if [ ! -z "$TAILSCALE_AUTH_KEY" ]; then
+        echo "Installing Tailscale..."
+        curl -fsSL https://tailscale.com/install.sh | sh
+        tailscale up --authkey="$TAILSCALE_AUTH_KEY" --hostname="$SERVER_NAME"
+      fi
+
+      # Create minecraft user
+      echo "Creating minecraft user..."
+      useradd -r -m -U -d /opt/minecraft -s /bin/bash minecraft || true
+
+      # Create directories
+      mkdir -p $SERVER_DIR $BACKUP_DIR $SCRIPTS_DIR
+
+      # Download and extract ATM10 server files
+      echo "Downloading ATM10 Server Files..."
+      cd /tmp
+      wget -O atm10-server.zip "$SERVER_JAR_URL"
+
+      echo "Extracting server files..."
+      unzip -o atm10-server.zip -d $SERVER_DIR
+
+      # Copy JVM args to server directory
+      cp /opt/minecraft/user_jvm_args.txt $SERVER_DIR/
+
+      # Accept EULA
+      echo "eula=true" > $SERVER_DIR/eula.txt
+
+      # Configure server.properties
+      echo "Configuring server.properties..."
+      cat > $SERVER_DIR/server.properties <<'PROPS'
+      enable-jmx-monitoring=false
+      rcon.port=25575
+      level-seed=
+      gamemode=survival
+      enable-command-block=false
+      enable-query=false
+      generator-settings={}
+      enforce-secure-profile=true
+      level-name=world
+      motd=ATM10 Server - ${modpack_version}
+      query.port=25565
+      pvp=true
+      generate-structures=true
+      max-chained-neighbor-updates=1000000
+      difficulty=normal
+      network-compression-threshold=256
+      max-tick-time=60000
+      require-resource-pack=false
+      use-native-transport=true
+      max-players=20
+      online-mode=true
+      enable-status=true
+      allow-flight=true
+      initial-disabled-packs=
+      broadcast-rcon-to-ops=true
+      view-distance=10
+      server-ip=
+      resource-pack-prompt=
+      allow-nether=true
+      server-port=25565
+      enable-rcon=false
+      sync-chunk-writes=true
+      op-permission-level=4
+      prevent-proxy-connections=false
+      hide-online-players=false
+      resource-pack=
+      entity-broadcast-range-percentage=100
+      simulation-distance=10
+      rcon.password=
+      player-idle-timeout=0
+      force-gamemode=false
+      rate-limit=0
+      hardcore=false
+      white-list=false
+      broadcast-console-to-ops=true
+      spawn-npcs=true
+      spawn-animals=true
+      function-permission-level=2
+      initial-enabled-packs=vanilla
+      level-type=minecraft\:normal
+      text-filtering-config=
+      spawn-monsters=true
+      enforce-whitelist=false
+      spawn-protection=16
+      resource-pack-sha1=
+      max-world-size=29999984
+      PROPS
+
+      # Apply custom server.properties overrides
+      SERVER_PROPS='${server_properties_json}'
+      if [ "$SERVER_PROPS" != "{}" ] && [ "$SERVER_PROPS" != "null" ]; then
+        echo "$SERVER_PROPS" | jq -r 'to_entries[] | "\(.key)=\(.value)"' >> $SERVER_DIR/server.properties
+      fi
+
+      # Configure ops.json
+      OPS_JSON='${ops_json}'
+      if [ "$OPS_JSON" != "[]" ] && [ "$OPS_JSON" != "null" ]; then
+        echo "$OPS_JSON" > $SERVER_DIR/ops.json
+      else
+        echo "[]" > $SERVER_DIR/ops.json
+      fi
+
+      # Set permissions
+      chown -R minecraft:minecraft /opt/minecraft
+
+      # Configure firewall
+      echo "Configuring firewall..."
+      ufw --force enable
+      ufw allow 22/tcp
+
+      IFS=',' read -ra PORTS <<< "$TCP_PORTS"
+      for port in "$${PORTS[@]}"; do
+        echo "Opening TCP port $port"
+        ufw allow $port/tcp
+      done
+
+      if [ ! -z "$UDP_PORTS" ]; then
+        IFS=',' read -ra PORTS <<< "$UDP_PORTS"
+        for port in "$${PORTS[@]}"; do
+          echo "Opening UDP port $port"
+          ufw allow $port/udp
+        done
+      fi
+
+      # Set up automatic backups
+      if [ "$ENABLE_BACKUPS" = "true" ]; then
+        echo "Setting up automatic backups..."
+        (crontab -l 2>/dev/null || true; echo "$BACKUP_SCHEDULE /opt/minecraft/scripts/backup.sh >> /var/log/minecraft-backup.log 2>&1") | crontab -
+      fi
+
+      # Enable and start service
+      echo "Starting Minecraft server..."
+      systemctl daemon-reload
+      systemctl enable minecraft
+      systemctl start minecraft
+
+      echo "========================================"
+      echo "  Bootstrap Complete!"
+      echo "  Server is starting up..."
+      echo "  Use: journalctl -u minecraft -f"
+      echo "  to view logs"
+      echo "========================================"
+
+# Run bootstrap on first boot
+runcmd:
+  - /opt/minecraft/scripts/bootstrap.sh
+
+# Final message
+final_message: |
+  ATM10 Minecraft Server setup complete!
+  Server: ${server_name}
+  Version: ${modpack_name} ${modpack_version}
+  Minecraft: ${minecraft_version}
+
+  Check status: systemctl status minecraft
+  View logs: journalctl -u minecraft -f

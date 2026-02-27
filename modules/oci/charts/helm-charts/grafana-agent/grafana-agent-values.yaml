@@ -1,0 +1,201 @@
+# Grafana Agent values for Grafana Cloud integration
+agent:
+  mode: 'flow'
+  
+  configMap:
+    content: |
+      // Prometheus metrics - remote write to Grafana Cloud
+      prometheus.remote_write "grafana_cloud" {
+        endpoint {
+          url = env("PROMETHEUS_URL")
+          basic_auth {
+            username = env("PROMETHEUS_USER")
+            password = env("PROMETHEUS_PASS")
+          }
+        }
+      }
+
+      // Discover Kubernetes pods
+      discovery.kubernetes "pods" {
+        role = "pod"
+      }
+
+      // Relabel discovered pods for metrics scraping
+      discovery.relabel "pod_metrics" {
+        targets = discovery.kubernetes.pods.targets
+
+        // Only scrape pods with prometheus.io/scrape=true annotation
+        rule {
+          source_labels = ["__meta_kubernetes_pod_annotation_prometheus_io_scrape"]
+          action        = "keep"
+          regex         = "true"
+        }
+
+        // Get metrics path from annotation or use /metrics
+        rule {
+          source_labels = ["__meta_kubernetes_pod_annotation_prometheus_io_path"]
+          action        = "replace"
+          target_label  = "__metrics_path__"
+          regex         = "(.+)"
+          replacement   = "$1"
+        }
+
+        // Get port from annotation
+        rule {
+          source_labels = ["__address__", "__meta_kubernetes_pod_annotation_prometheus_io_port"]
+          action        = "replace"
+          regex         = "([^:]+)(?::\\d+)?;(\\d+)"
+          replacement   = "$1:$2"
+          target_label  = "__address__"
+        }
+
+        // Add standard Kubernetes labels
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_name"]
+          target_label  = "container"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_node_name"]
+          target_label  = "node"
+        }
+      }
+
+      // Scrape pod metrics
+      prometheus.scrape "pods" {
+        targets    = discovery.relabel.pod_metrics.output
+        forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+        scrape_interval = "30s"
+        scrape_timeout  = "10s"
+      }
+
+      // Loki logs - write to Grafana Cloud
+      loki.write "grafana_cloud" {
+        endpoint {
+          url = env("LOKI_URL")
+          basic_auth {
+            username = env("LOKI_USER")
+            password = env("LOKI_PASS")
+          }
+        }
+      }
+
+      // Discover pods for log collection
+      discovery.kubernetes "pod_logs" {
+        role = "pod"
+      }
+
+      // Relabel pods for log collection
+      discovery.relabel "pod_logs" {
+        targets = discovery.kubernetes.pod_logs.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_name"]
+          target_label  = "container"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_node_name"]
+          target_label  = "node"
+        }
+
+        rule {
+          replacement  = "kubernetes-pods"
+          target_label = "job"
+        }
+      }
+
+      // Collect pod logs
+      loki.source.kubernetes "pods" {
+        targets    = discovery.relabel.pod_logs.output
+        forward_to = [loki.write.grafana_cloud.receiver]
+      }
+
+  # Environment variables from secrets
+  extraEnv:
+    - name: PROMETHEUS_URL
+      valueFrom:
+        secretKeyRef:
+          name: grafana-cloud-credentials
+          key: prom-url
+    - name: PROMETHEUS_USER
+      valueFrom:
+        secretKeyRef:
+          name: grafana-cloud-credentials
+          key: prom-user
+    - name: PROMETHEUS_PASS
+      valueFrom:
+        secretKeyRef:
+          name: grafana-cloud-credentials
+          key: prom-pass
+    - name: LOKI_URL
+      valueFrom:
+        secretKeyRef:
+          name: grafana-cloud-credentials
+          key: loki-url
+    - name: LOKI_USER
+      valueFrom:
+        secretKeyRef:
+          name: grafana-cloud-credentials
+          key: loki-user
+    - name: LOKI_PASS
+      valueFrom:
+        secretKeyRef:
+          name: grafana-cloud-credentials
+          key: loki-pass
+
+  # Resource limits
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# Deploy as DaemonSet
+controller:
+  type: 'daemonset'
+  updateStrategy:
+    type: RollingUpdate
+
+# Service account with RBAC
+serviceAccount:
+  create: true
+  name: grafana-agent
+
+rbac:
+  create: true
+
+# Run as root to read container logs
+securityContext:
+  runAsUser: 0
+  runAsGroup: 0
+  fsGroup: 0
+
+# Run on all nodes
+tolerations:
+  - effect: NoSchedule
+    operator: Exists
+
+priorityClassName: system-node-critical

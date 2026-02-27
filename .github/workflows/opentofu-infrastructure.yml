@@ -1,0 +1,492 @@
+name: "🏗️ OpenTofu Infrastructure"
+
+on:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "modules/**"
+      - "terragrunt/**"
+      - "*.hcl"
+      - ".github/workflows/opentofu-infrastructure.yml"
+  push:
+    branches: ["main"]
+    paths:
+      - "modules/**"
+      - "terragrunt/**"
+      - "*.hcl"
+      - ".github/workflows/opentofu-infrastructure.yml"
+  schedule:
+    # Daily drift detection at 6 AM UTC
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Action to perform"
+        required: true
+        default: "plan"
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+      environment:
+        description: "Environment to target"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - oci
+          - gcp
+          - cloudflare
+          - flyio
+
+permissions:
+  contents: read
+  pull-requests: write
+  security-events: write
+  actions: write
+  id-token: write
+
+env:
+  TG_VERSION: "0.86.2"
+  TOFU_VERSION: "1.6.2"
+  TERRAGRUNT_DOWNLOAD: /tmp/.terragrunt-cache
+  TOFU_PLUGIN_CACHE_DIR: /tmp/.tofu.d/plugin-cache
+
+jobs:
+  # =================================
+  # Lint & Format Check
+  # =================================
+  lint:
+    name: "🔍 Lint & Format"
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v4
+
+      - name: 🔧 Install Terragrunt and OpenTofu
+        uses: gruntwork-io/terragrunt-action@v3
+        with:
+          tg_version: ${{ env.TG_VERSION }}
+          tofu_version: ${{ env.TOFU_VERSION }}
+
+      - name: 📝 Check OpenTofu Formatting
+        run: |
+          echo "Checking OpenTofu formatting..."
+          tofu fmt -check -recursive -diff .
+        continue-on-error: false
+
+      - name: ✅ Validate Terragrunt Configurations
+        working-directory: terragrunt
+        run: |
+          echo "Validating all Terragrunt configurations..."
+          terragrunt run-all validate --terragrunt-non-interactive
+        env:
+          # Dummy credentials for validation (not used for actual operations)
+          OCI_USER_OCID: "ocid1.user.oc1..dummy"
+          OCI_TENANCY_OCID: "ocid1.tenancy.oc1..dummy"
+          OCI_FINGERPRINT: "00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00"
+          OCI_REGION: "us-ashburn-1"
+          OCI_PRIVATE_KEY: "dummy"
+
+      - name: 🔧 Check Terragrunt HCL Syntax
+        working-directory: terragrunt
+        run: |
+          echo "Checking Terragrunt configuration syntax..."
+          find . -name "terragrunt.hcl" -exec echo "Checking: {}" \; -exec terragrunt hclfmt --terragrunt-check --terragrunt-hclfmt-file {} \;
+
+  # =================================
+  # Security Scanning
+  # =================================
+  security:
+    name: "🔐 Security Scan"
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v4
+
+      - name: 🛡️ Run Trivy Vulnerability Scanner
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: "config"
+          scan-ref: "."
+          format: "sarif"
+          output: "trivy-results.sarif"
+          severity: "CRITICAL,HIGH"
+
+      - name: 📊 Upload Trivy Results to GitHub Security
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: "trivy-results.sarif"
+
+      - name: 🔍 Run Gitleaks Secret Scanner
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        continue-on-error: true
+
+  # =================================
+  # Infrastructure Plan (PR Only)
+  # =================================
+  plan:
+    name: "📋 Plan Changes"
+    if: github.event_name == 'pull_request'
+    needs: [lint, security]
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        environment: [oci, gcp]
+      fail-fast: false
+
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v4
+
+      - name: 🔧 Install Terragrunt and OpenTofu
+        uses: gruntwork-io/terragrunt-action@v3
+        with:
+          tg_version: ${{ env.TG_VERSION }}
+          tofu_version: ${{ env.TOFU_VERSION }}
+
+      # OCI Authentication
+      - name: 🔑 Setup OCI Credentials
+        if: matrix.environment == 'oci'
+        run: |
+          mkdir -p ~/.oci
+          echo "${{ secrets.OCI_PRIVATE_KEY }}" > ~/.oci/key.pem
+          chmod 600 ~/.oci/key.pem
+          
+          cat > ~/.oci/config << EOF
+          [DEFAULT]
+          user=${{ secrets.OCI_USER_OCID }}
+          fingerprint=${{ secrets.OCI_FINGERPRINT }}
+          tenancy=${{ secrets.OCI_TENANCY_OCID }}
+          region=${{ secrets.OCI_REGION }}
+          key_file=~/.oci/key.pem
+          EOF
+
+      # GCP Authentication
+      - name: 🔑 Authenticate to Google Cloud
+        if: matrix.environment == 'gcp'
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          project_id: ${{ secrets.GCP_PROJECT_ID }}
+
+      - name: 🔧 Setup gcloud
+        if: matrix.environment == 'gcp'
+        uses: google-github-actions/setup-gcloud@v2
+
+      # Plan Infrastructure Changes
+      - name: 📋 Terragrunt Plan
+        id: plan
+        working-directory: terragrunt/${{ matrix.environment }}
+        run: |
+          echo "Running plan for ${{ matrix.environment }}..."
+          terragrunt run-all plan -detailed-exitcode --terragrunt-non-interactive || exit_code=$?
+
+          # Handle exit codes
+          if [[ $exit_code -eq 1 ]]; then
+            echo "❌ Plan failed"
+            exit 1
+          elif [[ $exit_code -eq 2 ]]; then
+            echo "📋 Changes detected"
+            echo "changes_detected=true" >> $GITHUB_OUTPUT
+          else
+            echo "✅ No changes"
+            echo "changes_detected=false" >> $GITHUB_OUTPUT
+          fi
+        continue-on-error: false
+        env:
+          TAILSCALE_AUTH_KEY: ${{ secrets.TAILSCALE_AUTH_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+
+      - name: 📝 Generate Plan Summary
+        id: summary
+        run: |
+          if [[ "${{ steps.plan.outputs.changes_detected }}" == "true" ]]; then
+            echo "summary_text=⚠️ Changes detected in ${{ matrix.environment }}. Review workflow logs for details." >> $GITHUB_OUTPUT
+          else
+            echo "summary_text=✅ No changes in ${{ matrix.environment }}. Infrastructure is up to date." >> $GITHUB_OUTPUT
+          fi
+
+      - name: 💬 Post Plan Comment to PR
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const environment = '${{ matrix.environment }}';
+            const changesDetected = '${{ steps.plan.outputs.changes_detected }}' === 'true';
+            const summaryText = '${{ steps.summary.outputs.summary_text }}';
+
+            const output = `## 📋 OpenTofu Plan: ${environment.toUpperCase()}
+
+            ${summaryText}
+
+            ${changesDetected ? `
+            **⚠️ Action Required:** Review the [workflow run](${context.payload.repository.html_url}/actions/runs/${context.runId}) before merging.
+            ` : ''}
+
+            ---
+            *Workflow: [${context.runNumber}](${context.payload.repository.html_url}/actions/runs/${context.runId}) | Commit: ${context.sha.substring(0, 7)}*
+            `;
+
+            // Find or create comment
+            const comments = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+
+            const botComment = comments.data.find(comment =>
+              comment.user.type === 'Bot' &&
+              comment.body.includes(`OpenTofu Plan: ${environment.toUpperCase()}`)
+            );
+
+            if (botComment) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: botComment.id,
+                body: output
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body: output
+              });
+            }
+
+  # =================================
+  # Infrastructure Apply (Main Branch)
+  # =================================
+  apply:
+    name: "🚀 Apply Changes"
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [lint, security]
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        environment: [oci, gcp]
+      max-parallel: 1  # Apply sequentially
+      fail-fast: true
+
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v4
+
+      - name: 🔧 Install Terragrunt and OpenTofu
+        uses: gruntwork-io/terragrunt-action@v3
+        with:
+          tg_version: ${{ env.TG_VERSION }}
+          tofu_version: ${{ env.TOFU_VERSION }}
+
+      # OCI Authentication
+      - name: 🔑 Setup OCI Credentials
+        if: matrix.environment == 'oci'
+        run: |
+          mkdir -p ~/.oci
+          echo "${{ secrets.OCI_PRIVATE_KEY }}" > ~/.oci/key.pem
+          chmod 600 ~/.oci/key.pem
+          
+          cat > ~/.oci/config << EOF
+          [DEFAULT]
+          user=${{ secrets.OCI_USER_OCID }}
+          fingerprint=${{ secrets.OCI_FINGERPRINT }}
+          tenancy=${{ secrets.OCI_TENANCY_OCID }}
+          region=${{ secrets.OCI_REGION }}
+          key_file=~/.oci/key.pem
+          EOF
+
+      # GCP Authentication
+      - name: 🔑 Authenticate to Google Cloud
+        if: matrix.environment == 'gcp'
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          project_id: ${{ secrets.GCP_PROJECT_ID }}
+
+      - name: 🔧 Setup gcloud
+        if: matrix.environment == 'gcp'
+        uses: google-github-actions/setup-gcloud@v2
+
+      # Apply Infrastructure Changes
+      - name: 🚀 Terragrunt Apply
+        working-directory: terragrunt/${{ matrix.environment }}
+        run: |
+          echo "Applying infrastructure changes to ${{ matrix.environment }}..."
+          terragrunt run-all apply --terragrunt-non-interactive --auto-approve
+        env:
+          TAILSCALE_AUTH_KEY: ${{ secrets.TAILSCALE_AUTH_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+
+      - name: 📊 Post Apply Status
+        if: always()
+        uses: actions/github-script@v7
+        env:
+          APPLY_STATUS: ${{ job.status }}
+          ENVIRONMENT: ${{ matrix.environment }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const status = process.env.APPLY_STATUS;
+            const environment = process.env.ENVIRONMENT;
+            const emoji = status === 'success' ? '✅' : '❌';
+            const statusText = status === 'success' ? 'successful' : 'failed';
+
+            const output = `## ${emoji} Infrastructure Apply ${statusText}: ${environment.toUpperCase()}
+
+            **Status:** ${statusText}
+            **Environment:** ${environment}
+            **Commit:** ${context.sha.substring(0, 7)}
+            **Workflow:** [${context.runNumber}](${context.payload.repository.html_url}/actions/runs/${context.runId})
+            `;
+
+            try {
+              await github.rest.repos.createCommitComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                commit_sha: context.sha,
+                body: output
+              });
+            } catch (error) {
+              console.log('Error posting commit comment:', error.message);
+            }
+
+  # =================================
+  # Drift Detection (Scheduled)
+  # =================================
+  drift-detection:
+    name: "🔍 Drift Detection"
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        environment: [oci, gcp]
+      fail-fast: false
+
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v4
+
+      - name: 🔧 Install Terragrunt and OpenTofu
+        uses: gruntwork-io/terragrunt-action@v3
+        with:
+          tg_version: ${{ env.TG_VERSION }}
+          tofu_version: ${{ env.TOFU_VERSION }}
+
+      # Authentication steps (same as plan job)
+      - name: 🔑 Setup OCI Credentials
+        if: matrix.environment == 'oci'
+        run: |
+          mkdir -p ~/.oci
+          echo "${{ secrets.OCI_PRIVATE_KEY }}" > ~/.oci/key.pem
+          chmod 600 ~/.oci/key.pem
+          
+          cat > ~/.oci/config << EOF
+          [DEFAULT]
+          user=${{ secrets.OCI_USER_OCID }}
+          fingerprint=${{ secrets.OCI_FINGERPRINT }}
+          tenancy=${{ secrets.OCI_TENANCY_OCID }}
+          region=${{ secrets.OCI_REGION }}
+          key_file=~/.oci/key.pem
+          EOF
+
+      - name: 🔑 Authenticate to Google Cloud
+        if: matrix.environment == 'gcp'
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          project_id: ${{ secrets.GCP_PROJECT_ID }}
+
+      - name: 🔧 Setup gcloud
+        if: matrix.environment == 'gcp'
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: 🔍 Check for Drift
+        id: drift
+        working-directory: terragrunt/${{ matrix.environment }}
+        run: |
+          echo "Checking for drift in ${{ matrix.environment }}..."
+          terragrunt run-all plan -detailed-exitcode --terragrunt-non-interactive || exit_code=$?
+
+          if [[ $exit_code -eq 2 ]]; then
+            echo "⚠️ DRIFT DETECTED in ${{ matrix.environment }}!"
+            echo "drift_detected=true" >> $GITHUB_OUTPUT
+            exit 0  # Don't fail the job, just report
+          else
+            echo "✅ No drift detected in ${{ matrix.environment }}"
+            echo "drift_detected=false" >> $GITHUB_OUTPUT
+          fi
+        env:
+          TAILSCALE_AUTH_KEY: ${{ secrets.TAILSCALE_AUTH_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+
+      - name: 🚨 Create Drift Issue
+        if: steps.drift.outputs.drift_detected == 'true'
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const environment = '${{ matrix.environment }}';
+            
+            // Check if drift issue already exists
+            const issues = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: 'drift-detection'
+            });
+
+            const existingIssue = issues.data.find(issue =>
+              issue.title.includes(environment.toUpperCase())
+            );
+
+            const body = `## ⚠️ Infrastructure Drift Detected
+
+            **Environment:** ${environment.toUpperCase()}
+            **Detected:** ${new Date().toISOString()}
+            **Workflow:** [${context.runNumber}](${context.payload.repository.html_url}/actions/runs/${context.runId})
+
+            ### What to do:
+            1. Review the [workflow logs](${context.payload.repository.html_url}/actions/runs/${context.runId})
+            2. Determine if drift is expected (manual changes)
+            3. Either:
+               - Update code to match infrastructure
+               - Or apply code to fix infrastructure
+
+            ### Next Steps:
+            - [ ] Review drift details
+            - [ ] Determine root cause
+            - [ ] Create PR to resolve
+            - [ ] Apply changes
+
+            ---
+            This issue was automatically created by drift detection.
+            `;
+
+            if (existingIssue) {
+              // Update existing issue
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existingIssue.number,
+                body: `🔄 Drift still detected on ${new Date().toISOString()}\n\nSee [latest workflow](${context.payload.repository.html_url}/actions/runs/${context.runId})`
+              });
+            } else {
+              // Create new issue
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title: `⚠️ Infrastructure Drift: ${environment.toUpperCase()}`,
+                body: body,
+                labels: ['drift-detection', 'infrastructure', environment]
+              });
+            }

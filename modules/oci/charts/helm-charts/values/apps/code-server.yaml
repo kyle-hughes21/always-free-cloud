@@ -1,0 +1,26 @@
+# Code Server Environment Overrides
+# These values override the defaults in code-server/values.yaml
+
+# Domain configuration for your environment
+hull:
+  objects:
+    ingress:
+      code-server:
+        hosts:
+          - host: code.your-domain.com  # Replace with your actual domain
+            paths:
+              - path: /
+                pathType: Prefix
+
+# Environment-specific configuration
+codeserver:
+  domain: "code.your-domain.com"  # Replace with your actual domain
+  
+  # Git configuration
+  git:
+    authorName: "Your Name"
+    authorEmail: "your-email@domain.com"
+  
+  # Tailscale access
+  tailscale:
+    hostname: "code-server" 

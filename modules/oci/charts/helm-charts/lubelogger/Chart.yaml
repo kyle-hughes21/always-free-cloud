@@ -1,0 +1,26 @@
+apiVersion: v2
+name: lubelogger
+description: Vehicle maintenance and service records tracker
+type: application
+version: 0.1.0
+appVersion: "latest"
+
+dependencies:
+  - name: hull
+    version: "1.31.0"
+    repository: "https://vidispine.github.io/hull"
+
+keywords:
+  - lubelogger
+  - vehicle
+  - maintenance
+  - self-hosted
+
+maintainers:
+  - name: Always-Free Infrastructure
+    email: admin@example.com
+
+sources:
+  - https://github.com/hargata/lubelogger
+
+home: https://github.com/hargata/lubelogger

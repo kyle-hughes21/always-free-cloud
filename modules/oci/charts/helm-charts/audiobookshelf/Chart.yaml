@@ -1,0 +1,27 @@
+apiVersion: v2
+name: audiobookshelf
+description: Self-hosted audiobook and podcast server
+type: application
+version: 0.1.0
+appVersion: "2.8.1"
+
+dependencies:
+  - name: hull
+    version: "1.31.0"
+    repository: "https://vidispine.github.io/hull"
+
+keywords:
+  - audiobook
+  - podcast
+  - streaming
+  - audio
+  - self-hosted
+
+maintainers:
+  - name: Always-Free Infrastructure
+    email: admin@example.com
+
+sources:
+  - https://github.com/advplyr/audiobookshelf
+
+home: https://www.audiobookshelf.org/

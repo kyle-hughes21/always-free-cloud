@@ -1,0 +1,105 @@
+# Pre-commit hooks for always-free-cloud
+# Install: pre-commit install
+# Run manually: pre-commit run --all-files
+
+repos:
+  # =================================
+  # Secret Scanning with Gitleaks
+  # =================================
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.18.1
+    hooks:
+      - id: gitleaks
+
+  # =================================
+  # Basic File Checks
+  # =================================
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.5.0
+    hooks:
+      # Prevent large files from being committed
+      - id: check-added-large-files
+        args: ['--maxkb=1000']
+      
+      # Check for merge conflict markers
+      - id: check-merge-conflict
+      
+      # Validate YAML files
+      - id: check-yaml
+        args: ['--unsafe']  # Allow custom YAML tags
+        exclude: 'helmfile.yaml|values/.*\.yaml'
+      
+      # Validate JSON files
+      - id: check-json
+      
+      # Fix end of files
+      - id: end-of-file-fixer
+        exclude: '\.tfvars$'
+      
+      # Remove trailing whitespace
+      - id: trailing-whitespace
+        args: ['--markdown-linebreak-ext=md']
+      
+      # Check for private keys
+      - id: detect-private-key
+      
+      # Prevent commits to main branch
+      - id: no-commit-to-branch
+        args: ['--branch', 'main', '--branch', 'master']
+
+  # =================================
+  # Terraform/OpenTofu Validation
+  # =================================
+  - repo: https://github.com/antonbabenko/pre-commit-terraform
+    rev: v1.86.0
+    hooks:
+      # Format Terraform files
+      - id: terraform_fmt
+      
+      # Validate Terraform configuration
+      - id: terraform_validate
+        exclude: 'modules/.*'  # Skip module validation (done separately)
+      
+      # Generate Terraform docs
+      - id: terraform_docs
+        args:
+          - '--args=--hide=requirements'
+          - '--hook-config=--create-file-if-not-exist=true'
+      
+      # Check for Terraform security issues
+      - id: terraform_tfsec
+        args:
+          - '--args=--concise-output'
+          - '--args=--exclude-downloaded-modules'
+
+  # =================================
+  # Shell Script Validation
+  # =================================
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.9.0.6
+    hooks:
+      - id: shellcheck
+        args: ['--severity=warning']
+
+  # =================================
+  # Markdown Validation
+  # =================================
+  - repo: https://github.com/igorshubovych/markdownlint-cli
+    rev: v0.38.0
+    hooks:
+      - id: markdownlint
+        args: ['--fix']
+        exclude: 'CHANGELOG.md'
+
+# =================================
+# Configuration
+# =================================
+default_install_hook_types:
+  - pre-commit
+  - pre-push
+
+# Fail fast - stop on first failure
+fail_fast: false
+
+# Minimum pre-commit version
+minimum_pre_commit_version: '3.0.0'

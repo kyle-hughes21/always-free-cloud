@@ -1,0 +1,141 @@
+# PostgreSQL Configuration
+# Shared database for Nextcloud, LubeLogger, and other applications
+
+# SECURE: Authentication using existing secrets - no hardcoded passwords
+
+# Architecture
+architecture: standalone
+
+# Primary database configuration
+primary:
+  # Resource limits for always-free tier
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 1Gi
+  
+  # Persistence configuration
+  persistence:
+    enabled: true
+    storageClass: "oci-bv"
+    size: 20Gi
+    accessModes:
+      - ReadWriteOnce
+  
+  # Node selector to prefer workers
+  nodeSelector:
+    node-role.kubernetes.io/control-plane: "false"
+  
+  # PostgreSQL configuration
+  configuration: |
+    # Memory settings
+    shared_buffers = 128MB
+    effective_cache_size = 512MB
+    work_mem = 4MB
+    maintenance_work_mem = 64MB
+    
+    # Connection settings
+    max_connections = 100
+    
+    # Checkpoint settings
+    checkpoint_completion_target = 0.9
+    
+    # WAL settings
+    wal_buffers = 16MB
+    wal_level = replica
+    max_wal_size = 1GB
+    min_wal_size = 80MB
+    
+    # Query planner
+    random_page_cost = 1.1
+    effective_io_concurrency = 200
+    
+    # Logging
+    log_destination = 'stderr'
+    logging_collector = off
+    log_min_duration_statement = 1000
+    log_line_prefix = '%t [%p]: [%l-1] user=%u,db=%d,app=%a,client=%h '
+    log_statement = 'none'
+    
+    # Locale
+    lc_messages = 'C'
+    lc_monetary = 'C'
+    lc_numeric = 'C'
+    lc_time = 'C'
+    default_text_search_config = 'pg_catalog.english'
+  
+  # PostgreSQL extended configuration
+  extendedConfiguration: |
+    # Additional tuning for small instance
+    checkpoint_timeout = 15min
+    max_worker_processes = 2
+    max_parallel_workers_per_gather = 1
+    max_parallel_workers = 2
+
+# Metrics
+metrics:
+  enabled: true
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      cpu: 50m
+      memory: 64Mi
+  
+  serviceMonitor:
+    enabled: false  # Disable if using external monitoring
+
+# Service account
+serviceAccount:
+  create: true
+
+# RBAC
+rbac:
+  create: true
+
+# Security context
+securityContext:
+  enabled: true
+  fsGroup: 1001
+  runAsUser: 1001
+
+# SECURE: Database initialization using external secrets
+# Use init job to create databases with secure credentials
+initdb:
+  scripts:
+    01-create-databases.sh: |
+      #!/bin/bash
+      
+      # Use secrets from Kubernetes - NEVER hardcode passwords
+      export PGPASSWORD="$POSTGRES_PASSWORD"
+      
+      # Create databases for applications
+      psql -h localhost -U postgres -c "CREATE DATABASE IF NOT EXISTS nextcloud;"
+      psql -h localhost -U postgres -c "CREATE DATABASE IF NOT EXISTS lubelogger;"
+      
+      # Create users with secure passwords from secrets
+      psql -h localhost -U postgres -c "CREATE USER IF NOT EXISTS nextcloud_user WITH PASSWORD '$NEXTCLOUD_DB_PASSWORD';"
+      psql -h localhost -U postgres -c "CREATE USER IF NOT EXISTS lubelogger_user WITH PASSWORD '$LUBELOGGER_DB_PASSWORD';"
+      
+      # Grant permissions
+      psql -h localhost -U postgres -c "GRANT ALL PRIVILEGES ON DATABASE nextcloud TO nextcloud_user;"
+      psql -h localhost -U postgres -c "GRANT ALL PRIVILEGES ON DATABASE lubelogger TO lubelogger_user;"
+      
+      # Additional configurations for Nextcloud
+      psql -h localhost -U postgres -d nextcloud -c "CREATE EXTENSION IF NOT EXISTS \"uuid-ossp\";"
+      
+      # Additional configurations for LubeLogger
+      psql -h localhost -U postgres -d lubelogger -c "CREATE EXTENSION IF NOT EXISTS \"uuid-ossp\";"
+
+# Use existing secret for database credentials
+auth:
+  enablePostgresUser: true
+  existingSecret: postgresql-secrets
+  secretKeys:
+    adminPasswordKey: postgres-password
+    userPasswordKey: user-password
+    replicationPasswordKey: replication-password 

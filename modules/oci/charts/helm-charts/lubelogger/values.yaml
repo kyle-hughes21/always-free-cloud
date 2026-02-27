@@ -1,0 +1,169 @@
+# LubeLogger Helm Chart using HULL framework
+# Vehicle maintenance and service records tracker
+
+hull:
+  config:
+    general:
+      data:
+        installation:
+          config:
+            general:
+              namespace: apps
+
+  objects:
+    deployment:
+      lubelogger:
+        enabled: true
+        replicas: 1
+        pod:
+          containers:
+            lubelogger:
+              image:
+                repository: "hargata/lubelogger"
+                tag: "latest"
+              ports:
+                http:
+                  containerPort: 8080
+                  protocol: TCP
+              env:
+                - name: TZ
+                  value: "UTC"
+                # Database configuration
+                - name: ConnectionStrings__DefaultConnection
+                  valueFrom:
+                    secretKeyRef:
+                      name: lubelogger-secrets
+                      key: postgres-connection
+              livenessProbe:
+                httpGet:
+                  path: /
+                  port: http
+                initialDelaySeconds: 60
+                periodSeconds: 30
+                timeoutSeconds: 10
+                failureThreshold: 3
+              readinessProbe:
+                httpGet:
+                  path: /
+                  port: http
+                initialDelaySeconds: 30
+                periodSeconds: 15
+                timeoutSeconds: 5
+                failureThreshold: 3
+              resources:
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+              volumeMounts:
+                data:
+                  mountPath: /app/data
+                uploads:
+                  mountPath: /app/wwwroot/uploads
+                config:
+                  mountPath: /app/config
+          volumes:
+            data:
+              persistentVolumeClaim:
+                claimName: lubelogger-data
+            uploads:
+              persistentVolumeClaim:
+                claimName: lubelogger-uploads
+            config:
+              persistentVolumeClaim:
+                claimName: lubelogger-config
+        
+    service:
+      lubelogger:
+        enabled: true
+        type: ClusterIP
+        ports:
+          http:
+            port: 80
+            targetPort: http
+            protocol: TCP
+
+    persistentvolumeclaim:
+      lubelogger-data:
+        enabled: true
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 5Gi
+          storageClassName: oci-bv
+      lubelogger-uploads:
+        enabled: true
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 10Gi
+          storageClassName: oci-bv
+      lubelogger-config:
+        enabled: true
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 1Gi
+          storageClassName: oci-bv
+
+    secret:
+      lubelogger-secrets:
+        enabled: false  # Create manually with proper secrets
+
+    ingress:
+      lubelogger:
+        enabled: true
+        annotations:
+          kubernetes.io/ingress.class: nginx
+          nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+        hosts:
+          - host: lubelogger.your-domain.com
+            paths:
+              - path: /
+                pathType: Prefix
+                backend:
+                  service:
+                    name: lubelogger
+                    port:
+                      name: http
+
+# Application configuration
+lubelogger:
+  # Basic configuration
+  domain: "lubelogger.your-domain.com"
+  timezone: "UTC"
+  
+  # Resource limits (always-free optimized)
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+      
+  # Storage configuration
+  storage:
+    data: 5Gi      # Application data
+    uploads: 10Gi  # User uploads (receipts, photos)
+    config: 1Gi    # Configuration files
+    storageClass: oci-bv
+    
+  # Features
+  features:
+    enableRegistration: false
+    enableUserAccounts: true
+    enableBackups: true
+    
+  # File upload settings
+  uploads:
+    maxFileSize: "10MB"
+    allowedTypes: ["jpg", "jpeg", "png", "pdf"] 

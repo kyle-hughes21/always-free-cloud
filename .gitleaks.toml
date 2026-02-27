@@ -1,0 +1,195 @@
+# Gitleaks Configuration for Always-Free Infrastructure
+# https://github.com/zricethezav/gitleaks
+
+title = "Always-Free Infrastructure Security Scanning"
+
+[extend]
+# Use default gitleaks rules as base
+useDefault = true
+
+[[rules]]
+id = "oracle-cloud-ocid"
+description = "Oracle Cloud OCID"
+regex = '''ocid1\.[a-z0-9]*\.[a-z0-9]*\.[a-z0-9-]*'''
+tags = ["oci", "oracle", "cloud"]
+
+[[rules]]
+id = "tailscale-auth-key"
+description = "Tailscale Auth Key"
+regex = '''tskey-[a-zA-Z0-9]{48}'''
+tags = ["tailscale", "vpn"]
+
+[[rules]]
+id = "cloudflare-api-token"
+description = "Cloudflare API Token"
+regex = '''[a-z0-9]{32,40}\.[a-z0-9-_]{1,12}\.[a-z0-9-_]{1,40}'''
+tags = ["cloudflare", "api"]
+
+[[rules]]
+id = "bitwarden-cli-session"
+description = "Bitwarden CLI Session Token"
+regex = '''BW_SESSION=[a-zA-Z0-9+/=]{100,}'''
+tags = ["bitwarden", "session"]
+
+[[rules]]
+id = "database-connection-string"
+description = "Database Connection String"
+regex = '''(postgresql|mysql|mongodb)://[a-zA-Z0-9_%.-]*:[a-zA-Z0-9_%.-]*@[a-zA-Z0-9.-]+'''
+tags = ["database", "connection"]
+
+# =================================
+# Allowlist - Ignore false positives
+# =================================
+
+[[allowlist]]
+description = "Documentation examples"
+regexes = [
+    '''example\.com''',
+    '''your-domain\.com''',
+    '''yourdomain\.com''',
+    '''your-email@example\.com''',
+    '''AKIA[A-Z0-9]{16}.*example''',
+    '''sk_test_.*example''',
+]
+
+[[allowlist]]
+description = "Terraform/OpenTofu variable examples"
+regexes = [
+    '''variable.*example''',
+    '''default.*=.*"example.*"''',
+    '''description.*=.*".*example.*"''',
+]
+
+[[allowlist]]
+description = "Comment examples and placeholders"
+regexes = [
+    '''#.*password.*=.*placeholder''',
+    '''#.*secret.*=.*replace-me''',
+    '''#.*key.*=.*your-key-here''',
+    '''//.*TODO.*secret''',
+]
+
+[[allowlist]]
+description = "README and documentation files"
+paths = [
+    '''.*README\.md''',
+    '''.*\.md$''',
+    '''docs/.*''',
+    '''CHANGELOG\.md''',
+    '''LICENSE''',
+    '''.*\.txt$''',
+]
+
+[[allowlist]]
+description = "Test and fixture files"
+paths = [
+    '''test/.*''',
+    '''tests/.*''',
+    '''fixtures/.*''',
+    '''.*test\..*''',
+    '''.*\.test\..*''',
+]
+
+[[allowlist]]
+description = "Known safe configuration patterns"
+regexes = [
+    '''password.*:.*secretKeyRef''',  # Kubernetes secret references
+    '''valueFrom:.*secretKeyRef''',   # Helm values references
+    '''from-literal=.*\${.*}''',      # Templated values
+    '''--from-literal.*placeholder''', # Placeholder examples
+]
+
+[[allowlist]]
+description = "Generated OpenTofu/Terraform state and plans"
+paths = [
+    '''.*\.tfstate''',
+    '''.*\.tfstate\.backup''',
+    '''.*\.tfplan''',
+    '''\.terraform/.*''',
+    '''\.tofu/.*''',
+]
+
+[[allowlist]]
+description = "Local development and IDE files"
+paths = [
+    '''\.vscode/.*''',
+    '''\.idea/.*''',
+    '''\.git/.*''',
+    '''node_modules/.*''',
+    '''\.DS_Store''',
+    '''Thumbs\.db''',
+]
+
+# =================================
+# Git configuration
+# =================================
+
+[extend.git]
+# Scan all branches
+branches = ["*"]
+
+# Don't scan binary files
+maxFileSize = "1MB"
+
+# =================================
+# Output configuration  
+# =================================
+
+[output]
+# Report format
+format = "json"
+
+# Include file path, line number, and commit info
+redact = false
+verbose = true
+
+# =================================
+# Entropy checking
+# =================================
+
+[entropy]
+# Enable entropy checking for high-entropy strings
+enabled = true
+
+# Minimum entropy for detection
+min = 4.0
+
+# Maximum entropy to avoid false positives
+max = 8.0
+
+# Groups to check
+groups = [
+    "alphanumeric",
+    "base64",
+    "hex"
+]
+
+# =================================
+# File type configuration
+# =================================
+
+[fileType]
+# Include these file extensions
+include = [
+    "tf",
+    "hcl", 
+    "yaml",
+    "yml",
+    "json",
+    "sh",
+    "bash",
+    "md",
+    "txt"
+]
+
+# Exclude these file types
+exclude = [
+    "jpg",
+    "jpeg", 
+    "png",
+    "gif",
+    "pdf",
+    "zip",
+    "tar",
+    "gz"
+] 

@@ -1,0 +1,21 @@
+# Audiobookshelf Environment Overrides
+# These values override the defaults in audiobookshelf/values.yaml
+
+# Domain configuration for your environment
+hull:
+  objects:
+    ingress:
+      audiobookshelf:
+        hosts:
+          - host: audiobooks.your-domain.com  # Replace with your actual domain
+            paths:
+              - path: /
+                pathType: Prefix
+
+# Environment-specific configuration
+audiobookshelf:
+  domain: "audiobooks.your-domain.com"  # Replace with your actual domain
+  
+  # User configuration
+  user:
+    timezone: "UTC"  # Adjust to your timezone 

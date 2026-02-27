@@ -1,0 +1,45 @@
+# Always-Free Multi-Cloud Infrastructure - Git Ignore
+
+# Environment and secret files
+.env
+.env.*
+!.env.example
+
+# OpenTofu/Terraform state files
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+
+# OpenTofu/Terraform directories
+.terraform/
+.tofu/
+.terragrunt-cache/
+
+# Provider-specific files
+*.pem
+*.key
+*.json
+credentials.json
+service-account*.json
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Logs
+*.log
+.terragrunt-cache
+terraform-state/

@@ -1,0 +1,133 @@
+# NGINX Ingress Controller Configuration
+# Optimized for Oracle Cloud Always-Free with Cloudflare Tunnel Architecture
+
+controller:
+  # Service configuration for NodePort (Cloudflare Tunnel access)
+  service:
+    type: NodePort
+    nodePorts:
+      http: 30080
+      https: 30443
+    externalIPs: []
+    
+  # External traffic policy for better performance
+  externalTrafficPolicy: Local
+  
+  # Network configuration
+  hostNetwork: false
+  dnsPolicy: ClusterFirst
+  
+  # Resource limits optimized for always-free tier (4 vCPU, 24GB RAM)
+  resources:
+    requests:
+      cpu: 100m
+      memory: 90Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  
+  # High availability across worker nodes
+  replicaCount: 2
+  
+  # Avoid scheduling on control plane
+  nodeSelector:
+    node-role.kubernetes.io/control-plane: "false"
+  
+  # Monitoring integration with external GCP monitoring
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: false  # External GCP monitoring handles this
+      
+  # Configuration optimized for Cloudflare Tunnel
+  config:
+    # Cloudflare Tunnel handles SSL - no internal redirects needed
+    ssl-redirect: "false"
+    force-ssl-redirect: "false"
+    use-forwarded-headers: "true"
+    compute-full-forwarded-for: "true"
+    
+    # Trust Cloudflare proxy headers
+    proxy-real-ip-cidr: "173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,108.162.192.0/18,190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,162.158.0.0/15,104.16.0.0/13,104.24.0.0/14,172.64.0.0/13,131.0.72.0/22"
+    
+    # Performance tuning for k3s cluster
+    worker-processes: "auto"
+    worker-connections: "1024"
+    keepalive-requests: "100"
+    
+    # Rate limiting for protection
+    limit-connections: "20"
+    limit-rps: "20"
+    
+    # Proxy settings for applications
+    proxy-body-size: "100m"
+    proxy-connect-timeout: "10"
+    proxy-read-timeout: "120"
+    proxy-send-timeout: "120"
+    proxy-buffer-size: "16k"
+    proxy-buffers-number: "8"
+    
+    # Enhanced security headers (Cloudflare adds additional protection)
+    add-headers: "nginx-custom-headers"
+    
+    # Custom error pages
+    custom-http-errors: "404,503"
+    
+    # Enable real IP from Cloudflare
+    enable-real-ip: "true"
+
+  # Pod anti-affinity for high availability
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchExpressions:
+                - key: app.kubernetes.io/name
+                  operator: In
+                  values:
+                    - ingress-nginx
+            topologyKey: kubernetes.io/hostname
+
+# Default backend for undefined routes
+defaultBackend:
+  enabled: true
+  image:
+    repository: registry.k8s.io/defaultbackend-amd64
+    tag: "1.5"
+  
+  resources:
+    requests:
+      cpu: 10m
+      memory: 20Mi
+    limits:
+      cpu: 20m
+      memory: 50Mi
+
+# Custom security headers ConfigMap (applied via add-headers)
+tcp: {}
+udp: {}
+
+# RBAC configuration
+rbac:
+  create: true
+  
+# Service account
+serviceAccount:
+  create: true
+  name: "ingress-nginx"
+
+# Admission webhooks (required for ingress validation)
+admissionWebhooks:
+  enabled: true
+  patch:
+    enabled: true
+    
+# Network configuration
+enableIPv6: false
+
+# Additional annotations for Cloudflare Tunnel integration
+annotations:
+  # Indicate this ingress works with Cloudflare Tunnel
+  cloudflare.com/tunnel: "enabled" 

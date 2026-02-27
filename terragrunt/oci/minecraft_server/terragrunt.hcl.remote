@@ -1,0 +1,105 @@
+include "root" {
+  path = find_in_parent_folders("root.hcl")
+}
+
+terraform {
+  source = "../../../modules/oci/minecraft_server"
+}
+
+dependency "network" {
+  config_path = "../network"
+}
+
+inputs = {
+  # Required OCI Configuration
+  compartment_id = get_env("TF_VAR_compartment_id", "")
+  vcn_id         = dependency.network.outputs.vcn_id
+  subnet_id      = dependency.network.outputs.public_subnet_id
+  ssh_public_key = get_env("TF_VAR_ssh_public_key", file("~/.ssh/id_rsa.pub"))
+
+  # Availability Domain (optional, auto-selected if not specified)
+  availability_domain = get_env("TF_VAR_availability_domain", "")
+
+  # Server Configuration
+  server_name     = get_env("MINECRAFT_SERVER_NAME", "atm10-server")
+  modpack_version = get_env("MINECRAFT_MODPACK_VERSION", "5.4")
+
+  # Resource Allocation (Always Free Tier Maximum)
+  instance_ocpu       = get_env("MINECRAFT_OCPU", 4)
+  instance_memory_gb  = get_env("MINECRAFT_MEMORY_GB", 24)
+  boot_volume_size_gb = get_env("MINECRAFT_STORAGE_GB", 100)
+
+  # Minecraft Server Configuration
+  minecraft_version = "1.21.1"
+  modpack_name      = "All the Mods 10"
+  server_jar_url    = get_env("MINECRAFT_SERVER_JAR_URL", "https://mediafilez.forgecdn.net/files/6051/396/ServerFiles-5.4.zip")
+
+  # Java Memory Allocation (leave ~4GB for OS)
+  min_memory = get_env("MINECRAFT_MIN_MEMORY", "4G")
+  max_memory = get_env("MINECRAFT_MAX_MEMORY", "20G")
+
+  # Network Security Configuration
+  # Admin IPs: Who can SSH into the server
+  admin_ip_addresses = split(",", get_env("MINECRAFT_ADMIN_IPS", get_env("HOME_IP", "0.0.0.0/0")))
+
+  # Game IPs: Who can connect to play Minecraft
+  # Default to public access, but can be restricted to specific IPs or Tailscale network
+  game_ip_addresses = split(",", get_env("MINECRAFT_GAME_IPS", "0.0.0.0/0"))
+
+  # Additional Ports (e.g., for voice chat mods)
+  # Simple Voice Chat mod uses UDP 24454
+  additional_tcp_ports = [
+    # Add any additional TCP ports here
+  ]
+  additional_udp_ports = [
+    # Uncomment if using Simple Voice Chat mod:
+    # 24454
+  ]
+
+  # Server Properties Overrides
+  # These override the default server.properties settings
+  server_properties = {
+    "motd"                 = get_env("MINECRAFT_MOTD", "ATM10 Server - Always Free Oracle Cloud")
+    "max-players"          = get_env("MINECRAFT_MAX_PLAYERS", "20")
+    "view-distance"        = get_env("MINECRAFT_VIEW_DISTANCE", "10")
+    "simulation-distance"  = get_env("MINECRAFT_SIMULATION_DISTANCE", "10")
+    "difficulty"           = get_env("MINECRAFT_DIFFICULTY", "normal")
+    "pvp"                  = get_env("MINECRAFT_PVP", "true")
+    "white-list"           = get_env("MINECRAFT_WHITELIST", "false")
+    "enable-command-block" = get_env("MINECRAFT_COMMAND_BLOCKS", "false")
+    "spawn-protection"     = get_env("MINECRAFT_SPAWN_PROTECTION", "16")
+  }
+
+  # Server Operators
+  # Format: uuid,name,level;uuid,name,level
+  # Example: "069a79f4-44e9-4726-a5be-fca90e38aaf5,Notch,4"
+  ops_list = get_env("MINECRAFT_OPS", "") != "" ? [
+    for op in split(";", get_env("MINECRAFT_OPS", "")) : {
+      uuid  = split(",", op)[0]
+      name  = split(",", op)[1]
+      level = tonumber(split(",", op)[2])
+    } if op != ""
+  ] : []
+
+  # Backup Configuration
+  enable_backups        = get_env("MINECRAFT_ENABLE_BACKUPS", true)
+  backup_schedule       = get_env("MINECRAFT_BACKUP_SCHEDULE", "0 3 * * *") # Daily at 3 AM
+  backup_retention_days = get_env("MINECRAFT_BACKUP_RETENTION_DAYS", 30)
+
+  # Tailscale Integration (Optional)
+  # Enables private network access via Tailscale
+  tailscale_auth_key = get_env("TF_VAR_tailscale_auth_key", get_env("TAILSCALE_AUTH_KEY", ""))
+
+  # Auto-Shutdown Configuration (Future Feature)
+  enable_auto_shutdown          = get_env("MINECRAFT_AUTO_SHUTDOWN", false)
+  auto_shutdown_timeout_minutes = get_env("MINECRAFT_AUTO_SHUTDOWN_TIMEOUT", 30)
+
+  # Resource Tags
+  tags = {
+    Environment = get_env("ENVIRONMENT", "gaming")
+    Project     = "minecraft"
+    Application = "atm10"
+    Modpack     = "All the Mods 10"
+    ManagedBy   = "terragrunt"
+  }
+}

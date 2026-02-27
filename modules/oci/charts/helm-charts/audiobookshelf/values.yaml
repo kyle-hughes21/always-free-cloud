@@ -1,0 +1,231 @@
+# Audiobookshelf Helm Chart using HULL framework
+# Self-hosted audiobook and podcast server
+
+hull:
+  config:
+    general:
+      data:
+        installation:
+          config:
+            general:
+              namespace: audiobookshelf
+
+  objects:
+    deployment:
+      audiobookshelf:
+        enabled: true
+        replicas: 1
+        pod:
+          containers:
+            audiobookshelf:
+              image:
+                repository: "ghcr.io/advplyr/audiobookshelf"
+                tag: "2.8.1"
+              ports:
+                http:
+                  containerPort: 80
+                  protocol: TCP
+              env:
+                # Basic Configuration
+                - name: AUDIOBOOKSHELF_UID
+                  value: "1000"
+                - name: AUDIOBOOKSHELF_GID
+                  value: "1000"
+                - name: TZ
+                  value: "UTC"
+                # Server Configuration
+                - name: PORT
+                  value: "80"
+                - name: HOST
+                  value: "0.0.0.0"
+                # Optional: Metadata providers
+                - name: METADATA_PROVIDER
+                  value: "audible,google,itunes,openlibrary"
+              livenessProbe:
+                httpGet:
+                  path: /healthz
+                  port: http
+                initialDelaySeconds: 60
+                periodSeconds: 30
+                timeoutSeconds: 10
+                failureThreshold: 3
+              readinessProbe:
+                httpGet:
+                  path: /healthz
+                  port: http
+                initialDelaySeconds: 30
+                periodSeconds: 15
+                timeoutSeconds: 5
+                failureThreshold: 3
+              resources:
+                limits:
+                  cpu: 1000m
+                  memory: 1Gi
+                requests:
+                  cpu: 200m
+                  memory: 256Mi
+              volumeMounts:
+                config:
+                  mountPath: /config
+                audiobooks:
+                  mountPath: /audiobooks
+                podcasts:
+                  mountPath: /podcasts
+                metadata:
+                  mountPath: /metadata
+          volumes:
+            config:
+              persistentVolumeClaim:
+                claimName: audiobookshelf-config
+            audiobooks:
+              persistentVolumeClaim:
+                claimName: audiobookshelf-audiobooks
+            podcasts:
+              persistentVolumeClaim:
+                claimName: audiobookshelf-podcasts
+            metadata:
+              persistentVolumeClaim:
+                claimName: audiobookshelf-metadata
+        
+    service:
+      audiobookshelf:
+        enabled: true
+        type: ClusterIP
+        ports:
+          http:
+            port: 80
+            targetPort: http
+            protocol: TCP
+
+    persistentvolumeclaim:
+      audiobookshelf-config:
+        enabled: true
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 1Gi
+          storageClassName: oci-bv
+      audiobookshelf-audiobooks:
+        enabled: true
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 30Gi
+          storageClassName: oci-bv
+      audiobookshelf-podcasts:
+        enabled: true
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 10Gi
+          storageClassName: oci-bv
+      audiobookshelf-metadata:
+        enabled: true
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 2Gi
+          storageClassName: oci-bv
+
+    ingress:
+      audiobookshelf:
+        enabled: true
+        annotations:
+          kubernetes.io/ingress.class: traefik
+          traefik.ingress.kubernetes.io/router.entrypoints: web,websecure
+          traefik.ingress.kubernetes.io/router.tls: "true"
+          cert-manager.io/cluster-issuer: letsencrypt-prod
+          # Large file upload support for audiobooks
+          traefik.ingress.kubernetes.io/router.middlewares: default-audiobookshelf-upload@kubernetescrd
+        hosts:
+          - host: audiobooks.your-domain.com
+            paths:
+              - path: /
+                pathType: Prefix
+                backend:
+                  service:
+                    name: audiobookshelf
+                    port:
+                      name: http
+        tls:
+          - secretName: audiobookshelf-tls
+            hosts:
+              - audiobooks.your-domain.com
+
+    middleware:
+      audiobookshelf-upload:
+        enabled: true
+        spec:
+          buffering:
+            maxRequestBodyBytes: 536870912  # 512MB for large audiobook files
+            retryExpression: "IsNetworkError() && Attempts() < 3"
+
+# Additional configuration options
+audiobookshelf:
+  # Server configuration
+  server:
+    domain: "audiobooks.your-domain.com"
+    port: 80
+    
+  # User configuration
+  user:
+    uid: 1000
+    gid: 1000
+    timezone: "UTC"
+    
+  # Resource limits (within always-free constraints)
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+    requests:
+      cpu: 200m
+      memory: 256Mi
+      
+  # Storage configuration
+  storage:
+    config: 1Gi       # Application configuration
+    audiobooks: 30Gi  # Audiobook library
+    podcasts: 10Gi    # Podcast downloads
+    metadata: 2Gi     # Cover art and metadata
+    storageClass: oci-bv
+    
+  # Media organization
+  media:
+    structure: |
+      /audiobooks/
+      ├── Author Name/
+      │   └── Book Title/
+      │       ├── Chapter 01.mp3
+      │       ├── Chapter 02.mp3
+      │       └── cover.jpg
+      /podcasts/
+      ├── Podcast Name/
+      │   ├── Episode 001.mp3
+      │   └── Episode 002.mp3
+      
+  # Features
+  features:
+    audiobooks: true
+    podcasts: true
+    metadataProviders: ["audible", "google", "itunes", "openlibrary"]
+    mobileApp: true
+    progressSync: true
+    
+  # Supported formats
+  formats:
+    audio: ["mp3", "m4a", "m4b", "flac", "ogg", "opus", "aac"]
+    metadata: ["json", "xml", "nfo"]
+    
+  # Integration notes
+  integration:
+    tailscale: "Access via mobile apps through Tailscale"
+    calibre: "Can import ebooks from Calibre for text-to-speech"

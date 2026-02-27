@@ -1,0 +1,196 @@
+# Helmfile for Oracle Cloud K3s Applications
+# Deploy self-hosted applications with Cloudflare Tunnel architecture (zero public IPs)
+
+repositories:
+  # Standard repositories for public charts
+  - name: ingress-nginx
+    url: https://kubernetes.github.io/ingress-nginx
+  - name: bitnami
+    url: https://charts.bitnami.com/bitnami
+  - name: codecentric
+    url: https://codecentric.github.io/helm-charts
+  - name: k8s-at-home
+    url: https://k8s-at-home.github.io/charts/
+
+releases:
+  # =============================================================================
+  # INFRASTRUCTURE & INGRESS
+  # =============================================================================
+
+  - name: ingress-nginx
+    namespace: ingress-nginx
+    createNamespace: true
+    chart: ingress-nginx/ingress-nginx
+    version: ~4.8.0
+    values:
+      - values/infrastructure/ingress-nginx.yaml
+    priority: -100  # Deploy first
+
+  # =============================================================================
+  # DATABASES & STORAGE
+  # =============================================================================
+
+  - name: postgresql
+    namespace: databases
+    createNamespace: true
+    chart: bitnami/postgresql
+    version: ~13.2.0
+    values:
+      - values/infrastructure/postgresql.yaml
+    needs:
+      - ingress-nginx/ingress-nginx
+    priority: -80
+
+  # =============================================================================
+  # DASHBOARD & INTERFACE
+  # =============================================================================
+
+  - name: homer
+    namespace: apps
+    createNamespace: true
+    chart: k8s-at-home/homer
+    version: ~8.1.8
+    values:
+      - values/apps/homer.yaml
+    needs:
+      - ingress-nginx/ingress-nginx
+    priority: -70
+
+  # =============================================================================
+  # DEVELOPMENT & CODING
+  # =============================================================================
+
+  - name: code-server
+    namespace: apps
+    createNamespace: true
+    chart: ./code-server
+    values:
+      - code-server/values.yaml
+      - values/apps/code-server.yaml
+    needs:
+      - ingress-nginx/ingress-nginx
+    priority: -60
+
+  # =============================================================================
+  # MEDIA & BOOKS
+  # =============================================================================
+
+  - name: calibre
+    namespace: apps
+    createNamespace: true
+    chart: ./calibre
+    values:
+      - calibre/values.yaml
+      - values/apps/calibre.yaml
+    needs:
+      - ingress-nginx/ingress-nginx
+    priority: -40
+
+  # =============================================================================
+  # CUSTOM APPLICATIONS (using local charts)
+  # =============================================================================
+
+  - name: audiobookshelf
+    namespace: apps
+    createNamespace: true
+    chart: ./audiobookshelf
+    values:
+      - audiobookshelf/values.yaml
+      - values/apps/audiobookshelf.yaml
+    needs:
+      - ingress-nginx/ingress-nginx
+    priority: -30
+
+  - name: lubelogger
+    namespace: apps
+    createNamespace: true
+    chart: ./lubelogger
+    values:
+      - lubelogger/values.yaml
+      - values/apps/lubelogger.yaml
+    needs:
+      - databases/postgresql
+      - ingress-nginx/ingress-nginx
+    priority: -20
+
+# =============================================================================
+# ENVIRONMENTS & CONFIGURATION
+# =============================================================================
+
+environments:
+  default:
+    values:
+      # Global configuration for Cloudflare Tunnel architecture
+      - global:
+          domain: "your-domain.com"
+          storageClass: "oci-bv"
+          ingressClass: "nginx"
+          # Cloudflare Tunnel handles SSL - no cert-manager needed
+          ssl:
+            enabled: false
+            source: "cloudflare-tunnel"
+          
+        # Tailscale configuration for secure access
+        tailscale:
+          enabled: true
+          hostname: "oracle-k3s-control-plane"
+          
+        # Resource limits optimized for always-free tier (4 vCPU, 24GB RAM)
+        resources:
+          small:
+            cpu: "200m"
+            memory: "256Mi"
+          medium:
+            cpu: "500m"
+            memory: "512Mi"
+          large:
+            cpu: "1000m"
+            memory: "1Gi"
+          xlarge:
+            cpu: "2000m"
+            memory: "4Gi"
+            
+        # Storage allocation (total ~180GB available)
+        storage:
+          config: "1Gi"
+          small: "5Gi"
+          medium: "10Gi"
+          large: "20Gi"
+          xlarge: "30Gi"
+          
+        # Architecture features
+        cloudflare:
+          tunnel:
+            enabled: true
+            # Applications accessible via professional domain
+            endpoints:
+              - "dashboard.${global.domain}"
+              - "code.${global.domain}"
+              - "calibre.${global.domain}"
+              - "audiobooks.${global.domain}"
+              - "lubelogger.${global.domain}"
+          
+        # Monitoring handled by separate GCP instance
+        monitoring:
+          enabled: false
+          external: true
+          gcp_endpoint: "https://grafana.${global.domain}"
+          
+        # Database settings
+        postgresql:
+          databases:
+            - name: "lubelogger"
+
+helmDefaults:
+  # Default settings for all releases
+  wait: true
+  timeout: 600
+  recreatePods: false
+  force: false
+  verify: false
+  
+  # Cleanup settings
+  cleanupOnFail: true
+  
+  # Atomic deployments
+  atomic: true 

@@ -1,0 +1,21 @@
+# Calibre Environment Overrides
+# These values override the defaults in calibre/values.yaml
+
+# Domain configuration for your environment
+hull:
+  objects:
+    ingress:
+      calibre:
+        hosts:
+          - host: calibre.your-domain.com  # Replace with your actual domain
+            paths:
+              - path: /
+                pathType: Prefix
+
+# Environment-specific configuration
+calibre:
+  domain: "calibre.your-domain.com"  # Replace with your actual domain
+  
+  # User configuration
+  user:
+    timezone: "UTC"  # Adjust to your timezone 

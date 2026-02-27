@@ -1,0 +1,191 @@
+# Homer Dashboard Configuration
+# Central dashboard for Oracle Cloud k3s applications with Cloudflare Tunnel architecture
+
+# Image configuration
+image:
+  repository: b4bz/homer
+  tag: "latest"
+  pullPolicy: IfNotPresent
+
+# Service configuration
+service:
+  type: ClusterIP
+  port: 8080
+
+# Resource limits optimized for always-free tier
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 100m
+    memory: 128Mi
+
+# Node selector - avoid control plane
+nodeSelector:
+  node-role.kubernetes.io/control-plane: "false"
+
+# Persistence for configuration
+persistence:
+  config:
+    enabled: true
+    size: 1Gi
+    storageClass: "oci-bv"
+    accessMode: ReadWriteOnce
+
+# Ingress configuration for Cloudflare Tunnel architecture
+ingress:
+  main:
+    enabled: true
+    ingressClassName: nginx
+    annotations:
+      # Cloudflare Tunnel handles SSL - no cert-manager needed
+      nginx.ingress.kubernetes.io/ssl-redirect: "false"
+      nginx.ingress.kubernetes.io/force-ssl-redirect: "false"
+      nginx.ingress.kubernetes.io/add-base-url: "true"
+      nginx.ingress.kubernetes.io/use-forwarded-headers: "true"
+    hosts:
+      - host: dashboard.your-domain.com
+        paths:
+          - path: /
+            pathType: Prefix
+    # No TLS section needed - Cloudflare Tunnel handles SSL
+
+# Homer configuration
+config:
+  # Page meta info
+  title: "Oracle K3s Dashboard"
+  subtitle: "Always-Free Multi-Cloud Infrastructure"
+  logo: "assets/icons/home-assistant.png"
+  icon: "fas fa-cloud"
+  
+  # Header and footer
+  header: true
+  footer: '<p>🚀 Powered by <a href="https://oracle.com/cloud/free/">Oracle Cloud Always Free</a> • <a href="https://cloud.google.com/free">GCP Always Free</a> • <a href="https://www.cloudflare.com/products/tunnel/">Cloudflare Tunnel</a> • <a href="https://tailscale.com">Tailscale</a></p>'
+  
+  # Theme
+  theme: default
+  colors:
+    light:
+      highlight-primary: "#3367d6"
+      highlight-secondary: "#4285f4"
+      highlight-hover: "#5a95f5"
+      background: "#f5f5f5"
+      card-background: "#ffffff"
+      text: "#363636"
+      text-header: "#ffffff"
+      text-title: "#303030"
+      text-subtitle: "#424242"
+      card-shadow: rgba(0, 0, 0, 0.1)
+      link-hover: "#363636"
+    dark:
+      highlight-primary: "#3367d6"
+      highlight-secondary: "#4285f4"
+      highlight-hover: "#5a95f5"
+      background: "#131313"
+      card-background: "#2b2b2b"
+      text: "#eaeaea"
+      text-header: "#ffffff"
+      text-title: "#fafafa"
+      text-subtitle: "#f5f5f5"
+      card-shadow: rgba(0, 0, 0, 0.4)
+      link-hover: "#ffdd57"
+  
+  # Top navigation links
+  links:
+    - name: "Oracle Cloud Console"
+      icon: "fab fa-oracle"
+      url: "https://cloud.oracle.com"
+      target: "_blank"
+    - name: "GCP Console"
+      icon: "fab fa-google"
+      url: "https://console.cloud.google.com"
+      target: "_blank"
+    - name: "Tailscale Admin"
+      icon: "fas fa-network-wired"
+      url: "https://login.tailscale.com/admin"
+      target: "_blank"
+    - name: "Cloudflare Dashboard"
+      icon: "fab fa-cloudflare"
+      url: "https://dash.cloudflare.com"
+      target: "_blank"
+    - name: "GitHub Repository"
+      icon: "fab fa-github"
+      url: "https://github.com/your-username/infra"
+      target: "_blank"
+  
+  # Application services
+  services:
+    - name: "🚀 Development & Coding"
+      icon: "fas fa-code"
+      items:
+        - name: "Code Server"
+          logo: "assets/icons/code-server.png"
+          subtitle: "VS Code in Browser"
+          tag: "dev"
+          url: "https://code.your-domain.com"
+          target: "_blank"
+    
+    - name: "📚 Media & Books"
+      icon: "fas fa-book"
+      items:
+        - name: "Calibre"
+          logo: "assets/icons/calibre.png"
+          subtitle: "Ebook Library Manager"
+          tag: "media"
+          url: "https://calibre.your-domain.com"
+          target: "_blank"
+        - name: "Audiobookshelf"
+          logo: "assets/icons/audiobookshelf.png"
+          subtitle: "Audiobooks & Podcasts"
+          tag: "media"
+          url: "https://audiobooks.your-domain.com"
+          target: "_blank"
+    
+    - name: "🛠️ Productivity & Tools"
+      icon: "fas fa-tasks"
+      items:
+        - name: "LubeLogger"
+          logo: "assets/icons/lubelogger.png"
+          subtitle: "Vehicle Maintenance Tracker"
+          tag: "productivity"
+          url: "https://lubelogger.your-domain.com"
+          target: "_blank"
+    
+    - name: "📊 Unified Monitoring (GCP Hub)"
+      icon: "fas fa-chart-line"
+      items:
+        - name: "Grafana"
+          logo: "assets/icons/grafana.png"
+          subtitle: "Multi-Cloud Dashboards"
+          tag: "monitoring"
+          url: "https://grafana.your-domain.com"
+          target: "_blank"
+        - name: "Uptime Kuma"
+          logo: "assets/icons/uptime-kuma.png"
+          subtitle: "Service Monitoring"
+          tag: "monitoring"
+          url: "https://uptime.your-domain.com"
+          target: "_blank"
+        - name: "Prometheus"
+          logo: "assets/icons/prometheus.png"
+          subtitle: "Metrics Collection"
+          tag: "monitoring"
+          url: "https://prometheus.your-domain.com"
+          target: "_blank"
+          
+    - name: "🌐 Infrastructure Access"
+      icon: "fas fa-server"
+      items:
+        - name: "Oracle k3s (Tailscale)"
+          logo: "assets/icons/kubernetes.png"
+          subtitle: "Secure cluster access"
+          tag: "infra"
+          url: "https://oracle-k3s-control-plane.your-tailnet.ts.net"
+          target: "_blank"
+        - name: "GCP Monitoring (Tailscale)"
+          logo: "assets/icons/gcp.png"
+          subtitle: "Direct monitoring access"
+          tag: "infra"
+          url: "https://monitoring-hub.your-tailnet.ts.net:3000"
+          target: "_blank" 

@@ -1,0 +1,59 @@
+# GCP Terraform State - Quick Reference Card
+
+## Credentials
+Service Account: terraform-state@homelab-482115.iam.gserviceaccount.com
+Key File: ~/.config/gcp/terraform-state-homelab.json
+Project: homelab-482115
+
+## Bucket Details
+Bucket: gs://always-free-tfstate
+Location: us-central1
+Versioning: Enabled
+
+## Quick Commands
+
+# Activate service account
+gcloud auth activate-service-account --key-file="$HOME/.config/gcp/terraform-state-homelab.json"
+
+# Switch back to user account
+gcloud config set account kpmhughes@gmail.com
+
+# Check bucket contents
+gsutil ls -r gs://always-free-tfstate/
+
+# Check bucket size
+gsutil du -sh gs://always-free-tfstate
+
+# View bucket details
+gsutil ls -L -b gs://always-free-tfstate
+
+# List state file versions
+gsutil ls -a gs://always-free-tfstate/**/*.tfstate
+
+## Using with Terragrunt
+
+# Load environment
+cd always-free-cloud/terragrunt
+source .env
+
+# Initialize any module
+cd oci/compute_base
+terragrunt init
+
+# State is automatically stored in GCS!
+
+## Troubleshooting
+
+# Verify credentials
+echo $GOOGLE_APPLICATION_CREDENTIALS
+
+# Test bucket access
+echo "test" | gsutil cp - gs://always-free-tfstate/test.txt
+gsutil rm gs://always-free-tfstate/test.txt
+
+# Check IAM permissions
+gcloud projects get-iam-policy homelab-482115 --flatten="bindings[].members" --filter="bindings.members:terraform-state@"
+
+## Documentation
+See: docs/GCP-BACKEND-SETUP.md for complete reference
+

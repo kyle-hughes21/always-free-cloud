@@ -1,0 +1,6 @@
+dependencies:
+- name: hull
+  repository: https://vidispine.github.io/hull
+  version: 1.31.0
+digest: sha256:adabeb4c7c3ccdf593c0015e5164eb105a87cb06d055108dad1dd39c14a9967b
+generated: "2025-07-20T11:45:47.254687-04:00"

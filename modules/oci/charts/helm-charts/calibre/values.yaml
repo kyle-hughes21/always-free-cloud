@@ -1,0 +1,201 @@
+# Calibre Helm Chart using HULL framework
+# Powerful and easy to use e-book manager with web interface
+
+hull:
+  config:
+    general:
+      data:
+        installation:
+          config:
+            general:
+              namespace: calibre
+
+  objects:
+    deployment:
+      calibre:
+        enabled: true
+        replicas: 1
+        pod:
+          containers:
+            calibre:
+              image:
+                repository: "lscr.io/linuxserver/calibre"
+                tag: "7.8.0"
+              ports:
+                http:
+                  containerPort: 8080
+                  protocol: TCP
+                https:
+                  containerPort: 8181
+                  protocol: TCP
+              env:
+                # LinuxServer.io standard environment variables
+                - name: PUID
+                  value: "1000"
+                - name: PGID
+                  value: "1000"
+                - name: TZ
+                  value: "UTC"
+                # Calibre Configuration
+                - name: PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: calibre-secrets
+                      key: password
+                # Optional: Custom user/password
+                - name: CLI_ARGS
+                  value: "--enable-local-write"
+              livenessProbe:
+                httpGet:
+                  path: /
+                  port: http
+                initialDelaySeconds: 60
+                periodSeconds: 30
+                timeoutSeconds: 10
+                failureThreshold: 3
+              readinessProbe:
+                httpGet:
+                  path: /
+                  port: http
+                initialDelaySeconds: 30
+                periodSeconds: 15
+                timeoutSeconds: 5
+                failureThreshold: 3
+              resources:
+                limits:
+                  cpu: 1000m
+                  memory: 1Gi
+                requests:
+                  cpu: 200m
+                  memory: 512Mi
+              volumeMounts:
+                config:
+                  mountPath: /config
+                books:
+                  mountPath: /books
+          volumes:
+            config:
+              persistentVolumeClaim:
+                claimName: calibre-config
+            books:
+              persistentVolumeClaim:
+                claimName: calibre-books
+        
+    service:
+      calibre:
+        enabled: true
+        type: ClusterIP
+        ports:
+          http:
+            port: 8080
+            targetPort: http
+            protocol: TCP
+          https:
+            port: 8181
+            targetPort: https
+            protocol: TCP
+
+    persistentvolumeclaim:
+      calibre-config:
+        enabled: true
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 2Gi
+          storageClassName: oci-bv
+      calibre-books:
+        enabled: true
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 20Gi
+          storageClassName: oci-bv
+
+    secret:
+      calibre-secrets:
+        enabled: false  # Create manually with proper secrets
+        # Use kubectl to create this secret with actual values:
+        # kubectl create secret generic calibre-secrets \
+        #   --from-literal=password="$(openssl rand -base64 24)"
+
+    ingress:
+      calibre:
+        enabled: true
+        annotations:
+          kubernetes.io/ingress.class: traefik
+          traefik.ingress.kubernetes.io/router.entrypoints: web,websecure
+          traefik.ingress.kubernetes.io/router.tls: "true"
+          cert-manager.io/cluster-issuer: letsencrypt-prod
+          # Large file upload support for ebooks
+          traefik.ingress.kubernetes.io/router.middlewares: default-calibre-upload@kubernetescrd
+        hosts:
+          - host: calibre.your-domain.com
+            paths:
+              - path: /
+                pathType: Prefix
+                backend:
+                  service:
+                    name: calibre
+                    port:
+                      name: http
+        tls:
+          - secretName: calibre-tls
+            hosts:
+              - calibre.your-domain.com
+
+    middleware:
+      calibre-upload:
+        enabled: true
+        spec:
+          buffering:
+            maxRequestBodyBytes: 104857600  # 100MB for large ebooks
+            retryExpression: "IsNetworkError() && Attempts() < 3"
+
+# Additional configuration options
+calibre:
+  # Server configuration
+  server:
+    domain: "calibre.your-domain.com"
+    
+  # User configuration
+  user:
+    uid: 1000
+    gid: 1000
+    timezone: "UTC"
+    
+  # Resource limits (within always-free constraints)
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+    requests:
+      cpu: 200m
+      memory: 512Mi
+      
+  # Storage configuration
+  storage:
+    config: 2Gi      # Calibre configuration and database
+    books: 20Gi      # Ebook library storage
+    storageClass: oci-bv
+    
+  # Features
+  features:
+    webInterface: true
+    contentServer: true
+    localWrite: true
+    
+  # Supported formats
+  formats:
+    supported: |
+      - EPUB (recommended)
+      - MOBI (Kindle)
+      - PDF
+      - AZW/AZW3 (Kindle)
+      - TXT
+      - RTF
+      - HTML
+      - And many more...

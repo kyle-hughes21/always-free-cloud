@@ -1,0 +1,13 @@
+# LubeLogger Environment Overrides
+# These values override the defaults in lubelogger/values.yaml
+
+# Domain configuration for your environment
+lubelogger:
+  domain: "lubelogger.your-domain.com"  # Replace with your actual domain
+  
+  # Database connection (uses PostgreSQL from infrastructure)
+  database:
+    host: "postgresql.databases.svc.cluster.local"
+    name: "lubelogger"
+    user: "lubelogger"
+    # Password comes from Kubernetes secret: lubelogger-secrets 
