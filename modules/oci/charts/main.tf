@@ -1,17 +1,95 @@
 # main.tf - Charts Module for K3s
-# This module installs various Helm charts on top of an existing K3s cluster
+# This module installs various Helm charts on top of an existing K3s cluster.
+# Provider versions are declared in versions.tf — do not redeclare here.
 
-terraform {
-  required_providers {
-    helm = {
-      source  = "hashicorp/helm"
-      version = "~> 2.0"
+# OCI Cloud Controller Manager + CSI driver
+# Vendored from oracle/oci-cloud-controller-manager v1.34.2. Provides
+# the blockvolume.csi.oraclecloud.com provisioner that backs the oci-bv
+# storage class. Without this, oci-bv PVCs sit in Pending forever.
+#
+# K3s nodes must be started with --kubelet-arg=cloud-provider=external
+# and --kubelet-arg=provider-id=<instance OCID>. Both flags are wired
+# in scripts/install-k3s.sh.
+locals {
+  oci_ccm_manifest_dir = "${path.module}/manifests/oci-ccm-v1.34.2"
+
+  oci_cloud_provider_yaml = var.enable_oci_ccm ? yamlencode({
+    auth = {
+      region                = var.oci_region
+      tenancy               = var.oci_tenancy_ocid
+      user                  = var.oci_user_ocid
+      key                   = var.oci_private_key_path != "" ? file(pathexpand(var.oci_private_key_path)) : ""
+      fingerprint           = var.oci_fingerprint
+      useInstancePrincipals = false
     }
-    kubernetes = {
-      source  = "hashicorp/kubernetes"
-      version = "~> 2.0"
-    }
+    compartment = var.oci_compartment_ocid
+    vcn         = var.oci_vcn_ocid
+    # No load balancer; cloudflared handles ingress. Empty subnet1 is
+    # fine — the CCM only references this section when reconciling
+    # Service type=LoadBalancer.
+  }) : ""
+
+  # Multi-doc YAML files split into individual documents for kubectl_manifest.
+  # The ConfigMap defaults are non-critical (request limits, retry settings),
+  # but they're referenced by the controller, so we apply them too.
+  oci_ccm_manifests = var.enable_oci_ccm ? flatten([
+    for f in [
+      "oci-cloud-controller-manager-rbac.yaml",
+      "oci-cloud-controller-manager.yaml",
+      "oci-csi-node-rbac.yaml",
+      "oci-csi-controller-driver.yaml",
+      "oci-csi-node-driver.yaml",
+      ] : [
+      for doc in split("\n---\n", file("${local.oci_ccm_manifest_dir}/${f}")) :
+      doc if length(trimspace(doc)) > 0
+    ]
+  ]) : []
+}
+
+resource "kubernetes_secret" "oci_cloud_provider_ccm" {
+  count = var.enable_oci_ccm ? 1 : 0
+
+  metadata {
+    name      = "oci-cloud-controller-manager"
+    namespace = "kube-system"
   }
+
+  data = {
+    "cloud-provider.yaml" = local.oci_cloud_provider_yaml
+  }
+
+  type = "Opaque"
+}
+
+resource "kubernetes_secret" "oci_cloud_provider_csi" {
+  count = var.enable_oci_ccm ? 1 : 0
+
+  metadata {
+    name      = "oci-volume-provisioner"
+    namespace = "kube-system"
+  }
+
+  data = {
+    "cloud-provider.yaml" = local.oci_cloud_provider_yaml
+  }
+
+  type = "Opaque"
+}
+
+resource "kubectl_manifest" "oci_ccm" {
+  for_each = {
+    for idx, doc in local.oci_ccm_manifests : idx => doc
+  }
+
+  yaml_body         = each.value
+  server_side_apply = true
+  wait_for_rollout  = false
+  apply_only        = false
+
+  depends_on = [
+    kubernetes_secret.oci_cloud_provider_ccm,
+    kubernetes_secret.oci_cloud_provider_csi,
+  ]
 }
 
 # Kubernetes namespace for self-hosted applications
@@ -28,7 +106,9 @@ resource "kubernetes_namespace" "selfhosted" {
   }
 }
 
-# Storage class for persistent volumes using OCI block storage
+# Storage class for persistent volumes using OCI block storage.
+# The provisioner blockvolume.csi.oraclecloud.com is supplied by the CCM/CSI
+# manifests above — order matters or PVCs hang.
 resource "kubernetes_storage_class" "oci_bv" {
   count = var.enabled && var.create_storage_class ? 1 : 0
 
@@ -47,6 +127,8 @@ resource "kubernetes_storage_class" "oci_bv" {
   parameters = {
     fsType = "ext4"
   }
+
+  depends_on = [kubectl_manifest.oci_ccm]
 }
 
 # Infrastructure Charts

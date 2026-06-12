@@ -30,6 +30,60 @@ variable "kubeconfig_path" {
   default     = "~/.kube/config"
 }
 
+# OCI Cloud Controller Manager / CSI Driver
+# Required for the oci-bv storage class to actually provision PVCs.
+# Manifests are vendored under manifests/oci-ccm-v1.34.2/ — pin upgrades
+# by changing the path, not chasing latest.
+
+variable "enable_oci_ccm" {
+  description = "Install the OCI cloud-controller-manager + CSI driver. Required for oci-bv PVCs to provision."
+  type        = bool
+  default     = true
+}
+
+variable "oci_tenancy_ocid" {
+  description = "OCI tenancy OCID — used in the cloud-provider.yaml secret consumed by the CCM/CSI."
+  type        = string
+  default     = ""
+}
+
+variable "oci_user_ocid" {
+  description = "OCI user OCID for the CCM/CSI auth principal."
+  type        = string
+  default     = ""
+}
+
+variable "oci_compartment_ocid" {
+  description = "OCI compartment OCID where the cluster's instances and block volumes live."
+  type        = string
+  default     = ""
+}
+
+variable "oci_region" {
+  description = "OCI region (e.g. us-ashburn-1)."
+  type        = string
+  default     = ""
+}
+
+variable "oci_fingerprint" {
+  description = "Fingerprint of the API signing key used by the CCM/CSI principal."
+  type        = string
+  default     = ""
+}
+
+variable "oci_private_key_path" {
+  description = "Local path to the API signing private key (PEM). Contents are read into the in-cluster secret."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "oci_vcn_ocid" {
+  description = "OCID of the VCN the cluster runs in."
+  type        = string
+  default     = ""
+}
+
 # Infrastructure Charts
 
 variable "enable_traefik" {
