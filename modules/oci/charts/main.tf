@@ -308,3 +308,37 @@ resource "helm_release" "calibre" {
   depends_on = [kubernetes_namespace.selfhosted]
 }
 
+# CouchDB - Backing store for Obsidian Self-hosted LiveSync
+resource "kubernetes_namespace" "databases" {
+  count = var.enabled && var.enable_couchdb ? 1 : 0
+
+  metadata {
+    name = "databases"
+    labels = {
+      environment = "free-tier"
+      managed-by  = "terraform"
+    }
+  }
+}
+
+resource "helm_release" "couchdb" {
+  count      = var.enabled && var.enable_couchdb ? 1 : 0
+  name       = "couchdb"
+  namespace  = kubernetes_namespace.databases[0].metadata[0].name
+  repository = "https://apache.github.io/couchdb-helm"
+  chart      = "couchdb"
+  version    = var.couchdb_chart_version
+
+  timeout = var.helm_timeout
+
+  values = [
+    file("${path.module}/helm-charts/values/apps/couchdb.yaml")
+  ]
+
+  # Storage class must exist before the StatefulSet can bind a PVC.
+  depends_on = [
+    kubernetes_storage_class.oci_bv,
+    kubectl_manifest.oci_ccm,
+  ]
+}
+

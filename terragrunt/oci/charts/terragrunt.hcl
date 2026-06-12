@@ -38,4 +38,7 @@ inputs = {
   oci_fingerprint      = get_env("TF_VAR_fingerprint", "")
   oci_private_key_path = get_env("TF_VAR_private_key_path", "")
   oci_vcn_ocid         = get_env("TF_VAR_vcn_ocid", "")
+
+  # Applications.
+  enable_couchdb = tobool(get_env("ENABLE_COUCHDB", "true"))
 }

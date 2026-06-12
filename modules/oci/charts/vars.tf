@@ -251,3 +251,15 @@ variable "calibre_values_file" {
   type        = string
   default     = ""
 }
+
+variable "enable_couchdb" {
+  description = "Enable CouchDB (backing store for Obsidian Self-hosted LiveSync)"
+  type        = bool
+  default     = false
+}
+
+variable "couchdb_chart_version" {
+  description = "Version of the apache/couchdb Helm chart to install"
+  type        = string
+  default     = "4.6.1"
+}
