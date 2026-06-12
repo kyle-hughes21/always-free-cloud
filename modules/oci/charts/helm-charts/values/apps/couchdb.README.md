@@ -6,10 +6,17 @@ plugin to replicate notes across devices with end-to-end encryption.
 
 ## Deploy
 
+CouchDB is provisioned by the charts Terraform module via the
+`apache/couchdb` Helm chart. There is no separate deploy step — it
+ships as part of the cluster-wide rollout:
+
 ```bash
-cd modules/oci/charts/helm-charts
-helmfile -l name=couchdb apply
+just deploy-charts          # applies modules/oci/charts via terragrunt
 ```
+
+The Cloudflare tunnel route for `couchdb.hugheshome.org` is also
+declared in `terragrunt/oci/charts/terragrunt.hcl` under
+`cloudflared_ingress` and is created on the same apply.
 
 ## Retrieve admin credentials
 
@@ -21,21 +28,9 @@ kubectl -n databases get secret couchdb-couchdb \
 # Username is `admin` (per values.yaml).
 ```
 
-Save these in Bitwarden — the secret is regenerated on every fresh install.
-
-## Add the Cloudflare Tunnel route
-
-The endpoint `couchdb.hugheshome.org` is already in the helmfile's
-`global.cloudflare.tunnel.endpoints` list. Add the corresponding route to
-your Cloudflare tunnel config so it points at the in-cluster Service:
-
-| Hostname                  | Service                                                        |
-|---------------------------|----------------------------------------------------------------|
-| `couchdb.hugheshome.org`  | `http://couchdb-svc-couchdb.databases.svc.cluster.local:5984`  |
-
-If you manage the tunnel via `scripts/setup-cloudflare-tunnels.sh`, add an
-`ingress` entry mapping that hostname to that service URL and re-run the
-script.
+Save the password in Bitwarden — the secret is regenerated on every
+fresh install (helm uninstall + reinstall), but persists across normal
+Terraform applies.
 
 ## Verify
 
