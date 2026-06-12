@@ -279,6 +279,9 @@ export MONITORING_BASIC_AUTH_PASSWORD="$MONITORING_BASIC_AUTH_PASSWORD"
 # Cloudflare tunnel automation (exported as environment variables for terragrunt)
 export CLOUDFLARE_ZONE_ID="$CLOUDFLARE_ZONE_ID"
 export CLOUDFLARE_ACCOUNT_ID="$CLOUDFLARE_ACCOUNT_ID"
+# TF_VAR_* duplicates so the charts terragrunt config can read them via get_env.
+export TF_VAR_cloudflare_zone_id="$CLOUDFLARE_ZONE_ID"
+export TF_VAR_cloudflare_account_id="$CLOUDFLARE_ACCOUNT_ID"
 export ORACLE_TUNNEL_NAME="$ORACLE_TUNNEL_NAME"
 export GCP_TUNNEL_NAME="$GCP_TUNNEL_NAME"
 

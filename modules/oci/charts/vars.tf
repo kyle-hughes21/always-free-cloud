@@ -255,7 +255,7 @@ variable "calibre_values_file" {
 variable "enable_couchdb" {
   description = "Enable CouchDB (backing store for Obsidian Self-hosted LiveSync)"
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "couchdb_chart_version" {
@@ -268,7 +268,7 @@ variable "couchdb_chart_version" {
 variable "enable_cloudflared" {
   description = "Create a Cloudflare Tunnel + run cloudflared in the cluster as the public ingress for tunneled hostnames."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "cloudflare_account_id" {
