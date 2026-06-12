@@ -1,0 +1,76 @@
+# CouchDB for Obsidian Livesync
+# Single-node deployment — Livesync uses CouchDB for replication, not HA.
+# Cloudflare Tunnel terminates TLS at the edge; ingress here speaks plain HTTP.
+
+clusterSize: 1
+allowAdminParty: false
+createAdminSecret: true
+
+image:
+  repository: couchdb
+  tag: "3.5.1"
+
+persistentVolume:
+  enabled: true
+  size: 10Gi
+  storageClass: oci-bv
+  accessModes:
+    - ReadWriteOnce
+
+service:
+  enabled: true
+  type: ClusterIP
+  externalPort: 5984
+  targetPort: 5984
+
+# Cloudflare Tunnel routes couchdb.hugheshome.org -> this Service.
+# Ingress object kept disabled so the tunnel is the only path in.
+ingress:
+  enabled: false
+
+# Single node — no anti-affinity, no PDB, no network policy needed for clustering.
+networkPolicy:
+  enabled: false
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 1000m
+    memory: 1Gi
+
+# Settings required by the obsidian-livesync plugin.
+# Reference: https://github.com/vrtmrz/obsidian-livesync/blob/main/docs/setup_own_server.md
+couchdbConfig:
+  chttpd:
+    bind_address: any
+    require_valid_user: true
+    # Livesync chunks notes into many small docs; bump above the 4 MiB default.
+    max_http_request_size: 4294967296
+    enable_cors: true
+  chttpd_auth:
+    require_valid_user: true
+    # Livesync re-uses the session for chunked replication runs; long timeout
+    # avoids re-auth thrashing.
+    timeout: 7200
+  httpd:
+    WWW-Authenticate: 'Basic realm="couchdb"'
+    enable_cors: true
+  couch_httpd_auth:
+    require_valid_user: true
+  cors:
+    origins: app://obsidian.md,capacitor://localhost,http://localhost
+    credentials: "true"
+    headers: accept, authorization, content-type, origin, referer
+    methods: GET, PUT, POST, HEAD, DELETE
+  couchdb:
+    # Per Livesync docs — protects against partial writes on slow mobile links.
+    single_node: "true"
+
+livenessProbe:
+  enabled: true
+  initialDelaySeconds: 30
+readinessProbe:
+  enabled: true
+  initialDelaySeconds: 10
