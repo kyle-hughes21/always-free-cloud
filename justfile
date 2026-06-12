@@ -33,7 +33,7 @@ check-deps:
     #!/usr/bin/env bash
     set -e
     echo "🔍 Checking dependencies..."
-    deps=("tofu" "terragrunt" "jq")
+    deps=("tofu" "terragrunt" "jq" "k3sup" "kubectl")
     missing=()
     for dep in "${deps[@]}"; do
         if ! command -v "$dep" &> /dev/null; then
@@ -42,7 +42,8 @@ check-deps:
     done
     if [ ${#missing[@]} -gt 0 ]; then
         echo "❌ Missing: ${missing[*]}"
-        echo "Install: brew install tofuenv tgenv jq && tofuenv install && tgenv install"
+        echo "Install: brew install tofuenv tgenv jq kubernetes-cli && tofuenv install && tgenv install"
+        echo "  k3sup:  curl -sLS https://get.k3sup.dev | sh"
         exit 1
     fi
     echo "✅ All dependencies found"
@@ -93,10 +94,10 @@ deploy-oci: check-deps fetch-secrets
     @echo "☁️  Deploying OCI infrastructure..."
     cd terragrunt/oci/compute_base && terragrunt apply
 
-# Deploy K3s cluster (requires compute_base)
+# Deploy K3s cluster (requires compute_base) — installs via k3sup
 deploy-k3s: check-deps fetch-secrets
-    @echo "☸️  Deploying K3s cluster..."
-    cd terragrunt/oci/k3s && terragrunt apply
+    @echo "☸️  Installing K3s via k3sup..."
+    @./scripts/install-k3s.sh
 
 # Deploy Minecraft server (requires compute_base)
 deploy-minecraft: check-deps fetch-secrets
@@ -173,7 +174,7 @@ status:
     @cd terragrunt/oci/compute_base 2>/dev/null && terragrunt output -json 2>/dev/null | jq -r '.instance_public_ips.value[]? // "Not deployed"' || echo "Not deployed"
     @echo ""
     @echo "K3s Cluster:"
-    @cd terragrunt/oci/k3s 2>/dev/null && echo "✅ Deployed" || echo "❌ Not deployed"
+    @KUBECONFIG="${KUBECONFIG_PATH:-$HOME/.kube/oci-config}" kubectl get nodes 2>/dev/null || echo "❌ Not deployed (run: just deploy-k3s)"
     @echo ""
     @echo "Minecraft Server:"
     @cd terragrunt/oci/minecraft_server 2>/dev/null && echo "✅ Deployed" || echo "❌ Not deployed"
