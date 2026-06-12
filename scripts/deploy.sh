@@ -241,39 +241,14 @@ main() {
     deploy_oci
     deploy_gcp
 
-    # Check if tunnel automation is available
+    # Cloudflare Tunnel + DNS are now managed inside the charts Terraform
+    # module (cloudflare provider v5). They are created/updated automatically
+    # on `just deploy-charts`; nothing to do here beyond verifying secrets.
     if [ -n "$CLOUDFLARE_ZONE_ID" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ] && [ -n "$CLOUDFLARE_API_TOKEN" ]; then
-        echo -e "${BLUE}🌐 Cloudflare Tunnel automation detected${NC}"
-        read -p "Would you like to automatically setup Cloudflare Tunnels? (y/n): " -r
-        if [[ $REPLY =~ ^[Yy]$ ]]; then
-            echo -e "${YELLOW}🚀 Running automated tunnel setup...${NC}"
-            ./scripts/setup-cloudflare-tunnels.sh
-
-            if [ $? -eq 0 ]; then
-                echo -e "${GREEN}✅ Tunnel setup completed successfully!${NC}"
-                echo -e "${YELLOW}⏳ Waiting 30 seconds for infrastructure to be ready...${NC}"
-                sleep 30
-
-                echo -e "${BLUE}🚀 Deploying tunnel configurations...${NC}"
-                cd tunnel-configs && ./deploy-tunnels.sh && cd ..
-
-                echo -e "${GREEN}🎉 Your applications are now accessible via:${NC}"
-                echo "  • Dashboard: https://dashboard.$DOMAIN"
-                echo "  • Code Server: https://code.$DOMAIN"
-                echo "  • Monitoring: https://grafana.$DOMAIN"
-                echo "  • Uptime: https://uptime.$DOMAIN"
-                echo ""
-                echo -e "${BLUE}🔒 Zero public IP exposure achieved!${NC}"
-            else
-                echo -e "${RED}❌ Tunnel setup failed. See manual setup instructions.${NC}"
-            fi
-        else
-            echo -e "${YELLOW}ℹ️  Skipping automated tunnel setup. Run manually with:${NC}"
-            echo "  source ./fetch-secrets.sh && ./setup-cloudflare-tunnels.sh"
-        fi
+        echo -e "${GREEN}✅ Cloudflare env present — tunnel will be provisioned by deploy-charts.${NC}"
     else
-        echo -e "${YELLOW}⚠️  Cloudflare tunnel automation not configured${NC}"
-        echo "Add tunnel secrets to Bitwarden for automated setup"
+        echo -e "${YELLOW}⚠️  Cloudflare env missing (CLOUDFLARE_API_TOKEN, *_ACCOUNT_ID, *_ZONE_ID).${NC}"
+        echo "    deploy-charts will skip tunnel/DNS setup until these are sourced from fetch-secrets."
     fi
 
     show_summary

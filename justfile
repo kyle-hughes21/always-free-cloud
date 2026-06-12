@@ -59,10 +59,23 @@ setup-secrets:
     @echo "🔐 Setting up secrets in Bitwarden..."
     @./scripts/setup-bitwarden-secrets.sh
 
-# Setup Cloudflare tunnels
+# Cloudflare tunnel + DNS are managed by Terraform inside the charts
+# module — `just deploy-charts` provisions them. This recipe just
+# confirms the required env vars are present in the current shell.
 setup-cloudflare:
-    @echo "🌐 Setting up Cloudflare tunnels..."
-    @./scripts/setup-cloudflare-tunnels.sh
+    #!/usr/bin/env bash
+    set -e
+    echo "🌐 Verifying Cloudflare env..."
+    missing=()
+    for v in CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_account_id TF_VAR_cloudflare_zone_id; do
+      if [ -z "${!v}" ]; then missing+=("$v"); fi
+    done
+    if [ ${#missing[@]} -gt 0 ]; then
+      echo "❌ Missing: ${missing[*]}"
+      echo "Run: just fetch-secrets"
+      exit 1
+    fi
+    echo "✅ Cloudflare env ready. Tunnel will be created on next 'just deploy-charts'."
 
 # Setup Grafana Cloud secrets
 setup-grafana:
