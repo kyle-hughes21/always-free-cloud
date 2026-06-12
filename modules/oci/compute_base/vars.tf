@@ -95,3 +95,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "enable_k3s_rules" {
+  description = "Open NSG ports needed by a k3s cluster on these instances (TCP 6443 from admin IPs, all-protocol intra-NSG)."
+  type        = bool
+  default     = false
+}

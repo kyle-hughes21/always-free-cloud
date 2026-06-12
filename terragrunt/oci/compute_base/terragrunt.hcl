@@ -42,6 +42,11 @@ inputs = {
   # Optional cloud-init (empty by default, workload modules add their own)
   cloud_init_script = get_env("CLOUD_INIT_SCRIPT", "")
 
+  # Open NSG ports for k3s. K3s itself is installed by scripts/install-k3s.sh
+  # via k3sup — this just makes sure the kube API and intra-cluster traffic
+  # can reach the nodes.
+  enable_k3s_rules = tobool(get_env("K3S_ENABLED", "true"))
+
   tags = {
     Environment = get_env("ENVIRONMENT", "free-tier")
     ManagedBy   = "terragrunt"
