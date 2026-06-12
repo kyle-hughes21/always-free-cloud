@@ -263,3 +263,40 @@ variable "couchdb_chart_version" {
   type        = string
   default     = "4.6.1"
 }
+
+# Cloudflare Tunnel
+variable "enable_cloudflared" {
+  description = "Create a Cloudflare Tunnel + run cloudflared in the cluster as the public ingress for tunneled hostnames."
+  type        = bool
+  default     = false
+}
+
+variable "cloudflare_account_id" {
+  description = "Cloudflare account ID."
+  type        = string
+  default     = ""
+}
+
+variable "cloudflare_zone_id" {
+  description = "Cloudflare DNS zone ID for the domain that will host tunneled CNAMEs."
+  type        = string
+  default     = ""
+}
+
+variable "cloudflare_tunnel_name" {
+  description = "Display name for the Cloudflare tunnel."
+  type        = string
+  default     = "oci-k3s"
+}
+
+variable "cloudflared_ingress" {
+  description = "Map of hostname -> in-cluster Service URL routed through the tunnel. Example: { \"couchdb.hugheshome.org\" = \"http://couchdb-svc-couchdb.databases.svc.cluster.local:5984\" }"
+  type        = map(string)
+  default     = {}
+}
+
+variable "cloudflared_image_tag" {
+  description = "Tag of the cloudflare/cloudflared container image to run."
+  type        = string
+  default     = "2024.10.0"
+}

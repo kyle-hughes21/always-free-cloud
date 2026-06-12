@@ -41,4 +41,17 @@ inputs = {
 
   # Applications.
   enable_couchdb = tobool(get_env("ENABLE_COUCHDB", "true"))
+
+  # Cloudflare Tunnel — provides public HTTPS ingress without opening
+  # ports on the OCI VM. Required env vars sourced from fetch-secrets:
+  #   TF_VAR_cloudflare_account_id, TF_VAR_cloudflare_zone_id,
+  #   CLOUDFLARE_API_TOKEN (read by the cloudflare provider).
+  enable_cloudflared    = tobool(get_env("ENABLE_CLOUDFLARED", "true"))
+  cloudflare_account_id = get_env("TF_VAR_cloudflare_account_id", "")
+  cloudflare_zone_id    = get_env("TF_VAR_cloudflare_zone_id", "")
+  cloudflare_tunnel_name = get_env("CLOUDFLARE_TUNNEL_NAME", "oci-k3s")
+
+  cloudflared_ingress = {
+    "couchdb.hugheshome.org" = "http://couchdb-svc-couchdb.databases.svc.cluster.local:5984"
+  }
 }

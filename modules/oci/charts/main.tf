@@ -321,6 +321,175 @@ resource "kubernetes_namespace" "databases" {
   }
 }
 
+# Cloudflare Tunnel — replaces public ingress. cloudflared runs as a
+# Deployment in the cluster, dials out to Cloudflare's edge, and tunnels
+# requests for each configured hostname back to an in-cluster Service.
+# No public ports needed on the OCI VM.
+
+resource "random_id" "tunnel_secret" {
+  count       = var.enabled && var.enable_cloudflared ? 1 : 0
+  byte_length = 32
+}
+
+resource "cloudflare_zero_trust_tunnel_cloudflared" "main" {
+  count      = var.enabled && var.enable_cloudflared ? 1 : 0
+  account_id = var.cloudflare_account_id
+  name       = var.cloudflare_tunnel_name
+  config_src = "cloudflare"
+  tunnel_secret = base64encode(random_id.tunnel_secret[0].b64_std)
+}
+
+resource "cloudflare_zero_trust_tunnel_cloudflared_config" "main" {
+  count      = var.enabled && var.enable_cloudflared ? 1 : 0
+  account_id = var.cloudflare_account_id
+  tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.main[0].id
+
+  config = {
+    ingress = concat(
+      [
+        for hostname, service in var.cloudflared_ingress : {
+          hostname = hostname
+          service  = service
+        }
+      ],
+      # Catch-all required at the end of the ingress list.
+      [{ service = "http_status:404" }],
+    )
+  }
+}
+
+# DNS CNAMEs for each tunneled hostname.
+resource "cloudflare_dns_record" "tunnel_hosts" {
+  for_each = var.enabled && var.enable_cloudflared ? var.cloudflared_ingress : {}
+
+  zone_id = var.cloudflare_zone_id
+  name    = each.key
+  type    = "CNAME"
+  content = "${cloudflare_zero_trust_tunnel_cloudflared.main[0].id}.cfargotunnel.com"
+  proxied = true
+  ttl     = 1 # Auto, required when proxied
+}
+
+# In cloudflare provider v5 the connector token is exposed via a
+# dedicated data source rather than as an attribute on the tunnel resource.
+data "cloudflare_zero_trust_tunnel_cloudflared_token" "main" {
+  count      = var.enabled && var.enable_cloudflared ? 1 : 0
+  account_id = var.cloudflare_account_id
+  tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.main[0].id
+}
+
+# Tunnel token Secret consumed by cloudflared.
+resource "kubernetes_secret" "cloudflared_token" {
+  count = var.enabled && var.enable_cloudflared ? 1 : 0
+
+  metadata {
+    name      = "cloudflared-token"
+    namespace = "kube-system"
+  }
+
+  data = {
+    "token" = data.cloudflare_zero_trust_tunnel_cloudflared_token.main[0].token
+  }
+
+  type = "Opaque"
+}
+
+# cloudflared Deployment. Skipping the official Helm chart — it has been
+# dormant since Sep 2024 (27 open PRs). The chart is a thin wrapper
+# around this Deployment; rolling our own is simpler and removes the
+# external dependency.
+resource "kubernetes_deployment" "cloudflared" {
+  count = var.enabled && var.enable_cloudflared ? 1 : 0
+
+  metadata {
+    name      = "cloudflared"
+    namespace = "kube-system"
+    labels = {
+      app = "cloudflared"
+    }
+  }
+
+  spec {
+    replicas = 2
+
+    selector {
+      match_labels = {
+        app = "cloudflared"
+      }
+    }
+
+    template {
+      metadata {
+        labels = {
+          app = "cloudflared"
+        }
+      }
+
+      spec {
+        container {
+          name  = "cloudflared"
+          image = "cloudflare/cloudflared:${var.cloudflared_image_tag}"
+
+          args = [
+            "tunnel",
+            "--no-autoupdate",
+            "--metrics", "0.0.0.0:2000",
+            "run",
+            "--token", "$(TUNNEL_TOKEN)",
+          ]
+
+          env {
+            name = "TUNNEL_TOKEN"
+            value_from {
+              secret_key_ref {
+                name = kubernetes_secret.cloudflared_token[0].metadata[0].name
+                key  = "token"
+              }
+            }
+          }
+
+          liveness_probe {
+            http_get {
+              path = "/ready"
+              port = 2000
+            }
+            initial_delay_seconds = 10
+            period_seconds        = 10
+            failure_threshold     = 3
+          }
+
+          resources {
+            requests = {
+              cpu    = "50m"
+              memory = "64Mi"
+            }
+            limits = {
+              cpu    = "200m"
+              memory = "256Mi"
+            }
+          }
+        }
+
+        # Spread replicas across nodes — survives a single node failure.
+        topology_spread_constraint {
+          max_skew           = 1
+          topology_key       = "kubernetes.io/hostname"
+          when_unsatisfiable = "ScheduleAnyway"
+          label_selector {
+            match_labels = {
+              app = "cloudflared"
+            }
+          }
+        }
+      }
+    }
+  }
+
+  depends_on = [
+    cloudflare_zero_trust_tunnel_cloudflared_config.main,
+  ]
+}
+
 resource "helm_release" "couchdb" {
   count      = var.enabled && var.enable_couchdb ? 1 : 0
   name       = "couchdb"
