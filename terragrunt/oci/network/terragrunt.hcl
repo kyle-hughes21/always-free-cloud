@@ -2,18 +2,17 @@ include "root" {
   path = find_in_parent_folders("root.hcl")
 }
 
+include "oci" {
+  path = find_in_parent_folders("oci.hcl")
+}
+
 terraform {
   source = "../../../modules/oci/network"
 }
 
 inputs = {
-  # Basic Configuration
-  compartment_id      = get_env("TF_VAR_compartment_id", "")
-  tenancy_ocid        = get_env("TF_VAR_tenancy_ocid", "")
-  user_ocid           = get_env("TF_VAR_user_ocid", "")
-  fingerprint         = get_env("TF_VAR_fingerprint", "")
-  private_key_path    = get_env("TF_VAR_private_key_path", "")
-  region              = get_env("TF_VAR_region", "us-ashburn-1")
+  # OCI auth + region (compartment_id, tenancy_ocid, user_ocid, etc.)
+  # come from the oci.hcl parent config above.
 
   # Network Configuration
   vcn_name            = "always-free-vcn"

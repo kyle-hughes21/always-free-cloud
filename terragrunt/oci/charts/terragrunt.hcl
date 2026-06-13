@@ -10,16 +10,14 @@ terraform {
   source = "../../../modules/oci/charts"
 }
 
-# Use local backend for state.
-remote_state {
-  backend = "local"
-  config = {
-    path = "${get_terragrunt_dir()}/terraform.tfstate"
+# VCN OCID is an output of the network module, not a Bitwarden secret.
+dependency "network" {
+  config_path = "../network"
+
+  mock_outputs = {
+    vcn_id = "ocid1.vcn.oc1.mock"
   }
-  generate = {
-    path      = "backend.tf"
-    if_exists = "overwrite"
-  }
+  mock_outputs_allowed_terraform_commands = ["init", "validate", "plan"]
 }
 
 inputs = {
@@ -37,7 +35,7 @@ inputs = {
   oci_region           = get_env("TF_VAR_region", "us-ashburn-1")
   oci_fingerprint      = get_env("TF_VAR_fingerprint", "")
   oci_private_key_path = get_env("TF_VAR_private_key_path", "")
-  oci_vcn_ocid         = get_env("TF_VAR_vcn_ocid", "")
+  oci_vcn_ocid         = dependency.network.outputs.vcn_id
 
   # Applications.
   enable_couchdb = tobool(get_env("ENABLE_COUCHDB", "true"))
