@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # Always-Free Multi-Cloud Infrastructure Deployment Script
 # This script deploys infrastructure only to truly always-free providers

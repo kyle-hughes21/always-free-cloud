@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # Validation script for OpenTofu setup
 # Ensures version managers and tools are properly installed

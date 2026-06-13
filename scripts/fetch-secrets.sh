@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # Enhanced Bitwarden Secret Fetcher for Always-Free Infrastructure with Unified Observability
 # This script retrieves secrets from Bitwarden and sets up environment variables

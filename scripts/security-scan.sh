@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # Streamlined Local Security Scanner for Always-Free Infrastructure
 # Efficient security scanning using the best tools for each category

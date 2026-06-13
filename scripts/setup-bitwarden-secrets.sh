@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # Interactive Bitwarden Secrets Setup for Always-Free Infrastructure
 # This script guides users through creating all required secrets in Bitwarden

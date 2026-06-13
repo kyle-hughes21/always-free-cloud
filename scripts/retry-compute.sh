@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # OCI Compute Retry Script
 # This script will continuously retry deploying compute instances until successful

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # Pre-commit Hook Setup for Security Scanning
 # This script installs git hooks to run security scans before commits
